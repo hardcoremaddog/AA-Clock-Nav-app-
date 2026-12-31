@@ -28,7 +28,7 @@ Over time, that slot placeholder grew into a full automotive telemetry cockpit: 
 
 ## Key Features
 
-* **Zero-GPS Navigation Slot Replacement:** Registers as an Android Auto `CarAppService` (`NavigationTemplate` + custom `Surface` renderer) with cached, micro-dithered backdrops to eliminate video-stream color banding and keep CPU/battery load low.
+* **Zero-GPS Navigation Slot Replacement:** Registers as an Android Auto `CarAppService` (`NavigationTemplate` + custom `Surface` renderer).
 * **Works Both in Android Auto and Directly on Your Phone:** Launch the exact same telemetry dashboard fullscreen on your smartphone (no head unit required) with `Landscape`, `Portrait`, or `Auto` orientation and keep-screen-on support.
 * **Live OBD-II & BMW UDS Telemetry:** Connects over Bluetooth SPP to ELM327 / vLinker adapters (`vLinker BM+` recommended). Supports standard OBD-II PIDs plus extended-addressing BMW UDS requests (`ATSH6F1` + `ATCEA` + ISO-TP Flow Control) for multi-frame modules (`EGS`, `IHKA`, `KOMBI`).
 * **Smooth Thermal Color Gradation:** Engine and transmission temperature arcs smoothly transition by temperature:
