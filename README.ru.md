@@ -127,7 +127,7 @@ docker run --rm -t -v "$(pwd):/project" -w /project ghcr.io/cirruslabs/android-s
 
 BimmerDash — полностью бесплатный проект с открытым исходным кодом. Если приложение оказалось полезным и вы хотите поблагодарить автора:
 
-* **Boosty (РФ и международные платежи):** [boosty.to/mddg](https://boosty.to/mddg)
+* **Boosty:** [boosty.to/mddg](https://boosty.to/mddg)
 
 ---
 
