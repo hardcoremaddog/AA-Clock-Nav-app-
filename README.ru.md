@@ -4,7 +4,7 @@
 
 # BimmerDash
 
-[![Релиз](https://img.shields.io/badge/релиз-v1.1.0-00A8E8?style=flat-square)](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases)
+[![Релиз](https://img.shields.io/badge/релиз-v1.1.0-00A8E8?style=flat-square)](https://github.com/hardcoremaddog/BimmerDash/releases)
 [![Лицензия: GPL v3](https://img.shields.io/badge/Лицензия-GPLv3-blue?style=flat-square)](LICENSE)
 [![Платформа](https://img.shields.io/badge/Android%20Auto%20%26%20Phone-API%2026%2B-3DDC84?style=flat-square)](#установка)
 
