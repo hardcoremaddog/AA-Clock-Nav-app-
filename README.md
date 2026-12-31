@@ -4,7 +4,7 @@
 
 # BimmerDash
 
-[![Release](https://img.shields.io/badge/release-v1.1.0-00A8E8?style=flat-square)](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases)
+[![Release](https://img.shields.io/badge/release-v1.1.0-00A8E8?style=flat-square)](https://github.com/hardcoremaddog/BimmerDash/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android%20Auto%20%26%20Phone-API%2026%2B-3DDC84?style=flat-square)](#installation)
 
@@ -83,7 +83,7 @@ However, by default **Android Auto only displays apps installed by Google Play (
 
 ### Method 1: KingInstaller + Shizuku (Recommended, No Root)
 
-1. Download `BimmerDash-v1.1.0.apk` from the [Releases](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases) page.
+1. Download `BimmerDash-v1.1.0.apk` from the [Releases](https://github.com/hardcoremaddog/BimmerDash/releases) page.
 2. Install **[Shizuku](https://github.com/RikkaApps/Shizuku)** (or from Google Play) and start it via *Wireless Debugging* in Android Developer Options.
 3. Download and install **KingInstaller** from its repository: [KingInstaller Repository](https://github.com/fcaronte/KingInstaller).
 4. Open **KingInstaller**, grant **Shizuku** permission, select `BimmerDash-v1.1.0.apk`, and tap **Install as King**.
@@ -96,7 +96,7 @@ However, by default **Android Auto only displays apps installed by Google Play (
 
 ### Method 2: KingInstaller with Root
 
-1. Download `BimmerDash-v1.1.0.apk` from [Releases](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases).
+1. Download `BimmerDash-v1.1.0.apk` from [Releases](https://github.com/hardcoremaddog/BimmerDash/releases).
 2. Open **KingInstaller**, grant Superuser (Root) access, select the APK, and tap **Install as King**.
 
 ### First-Run Setup
@@ -110,7 +110,7 @@ However, by default **Android Auto only displays apps installed by Google Play (
 ## Building from Source
 
 ```bash
-git clone https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash.git
+git clone https://github.com/hardcoremaddog/BimmerDash.git
 cd BimmerDash
 ./gradlew assembleDebug
 ```
