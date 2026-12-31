@@ -127,7 +127,7 @@ docker run --rm -t -v "$(pwd):/project" -w /project ghcr.io/cirruslabs/android-s
 
 BimmerDash is free and open-source. It was created out of enthusiasm for clean automotive UI and better battery life on Android Auto. If the app helps you on your drives and you'd like to say thanks:
 
-* **Boosty (International & RU):** [boosty.to/mddg](https://boosty.to/mddg)
+* **Boosty:** [boosty.to/mddg](https://boosty.to/mddg)
 
 ---
 
