@@ -83,7 +83,7 @@
 
 ### Способ 1: KingInstaller + Shizuku (рекомендуется, без Root)
 
-1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases).
+1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDash/releases).
 2. Установите **[Shizuku](https://github.com/RikkaApps/Shizuku)** (или из Google Play) и запустите службу через *Отладку по Wi-Fi* в меню «Для разработчиков» Android.
 3. Скачайте и установите **KingInstaller** из его репозитория: [Репозиторий KingInstaller](https://github.com/fcaronte/KingInstaller).
 4. Откройте **KingInstaller**, выдайте доступ через **Shizuku**, выберите `BimmerDash-v1.1.0.apk` и нажмите **Install as King**.
@@ -96,7 +96,7 @@
 
 ### Способ 2: KingInstaller с Root-правами
 
-1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash/releases).
+1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDash/releases).
 2. Откройте **KingInstaller**, предоставьте Root-доступ, выберите APK и нажмите **Install as King**.
 
 ### Первоначальная настройка
@@ -110,7 +110,7 @@
 ## Сборка из исходников
 
 ```bash
-git clone https://github.com/angerfist.aka.tr1ton@gmail.com/BimmerDash.git
+git clone https://github.com/hardcoremaddog/BimmerDash.git
 cd BimmerDash
 ./gradlew assembleDebug
 ```
