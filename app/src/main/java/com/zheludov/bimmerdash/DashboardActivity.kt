@@ -27,7 +27,9 @@ class DashboardActivity : Activity() {
 
     private lateinit var renderer: DashRenderer
     private lateinit var dashView: DashCanvasView
+    private lateinit var prevBtn: ImageButton
     private lateinit var playPauseBtn: ImageButton
+    private lateinit var nextBtn: ImageButton
     private lateinit var controlsBar: LinearLayout
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -114,11 +116,15 @@ class DashboardActivity : Activity() {
             }
         }
 
-        controlsBar.addView(circleActionBtn(R.drawable.ic_aa_prev) { MediaManager.previous() })
+        prevBtn = circleActionBtn(R.drawable.ic_aa_prev) { MediaManager.previous() }
         playPauseBtn = circleActionBtn(R.drawable.ic_aa_play) { MediaManager.playPause() }
+        nextBtn = circleActionBtn(R.drawable.ic_aa_next) { MediaManager.next() }
+        controlsBar.addView(prevBtn)
         controlsBar.addView(playPauseBtn)
-        controlsBar.addView(circleActionBtn(R.drawable.ic_aa_next) { MediaManager.next() })
+        controlsBar.addView(nextBtn)
         controlsBar.addView(circleActionBtn(R.drawable.ic_aa_settings, last = true) { openSettings() })
+        val dm = resources.displayMetrics
+        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
 
         root.addView(controlsBar)
 
@@ -161,6 +167,8 @@ class DashboardActivity : Activity() {
         Prefs.addListener(onRedraw)
 
         updatePlayIcon()
+        val dm = resources.displayMetrics
+        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
         mainHandler.removeCallbacks(ticker)
         mainHandler.post(ticker)
         dashView.invalidate()
@@ -185,6 +193,13 @@ class DashboardActivity : Activity() {
             putExtra("from_dash", true)
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         })
+    }
+
+    private fun updateControlsForOrientation(isPortrait: Boolean) {
+        val vis = if (isPortrait) View.GONE else View.VISIBLE
+        if (prevBtn.visibility != vis) prevBtn.visibility = vis
+        if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
+        if (nextBtn.visibility != vis) nextBtn.visibility = vis
     }
 
     private fun updatePlayIcon() {
@@ -239,6 +254,13 @@ class DashboardActivity : Activity() {
     private inner class DashCanvasView : View(this@DashboardActivity) {
         private val visRect = Rect()
 
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0 && h > 0) {
+                post { updateControlsForOrientation(h > w) }
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width
@@ -249,7 +271,11 @@ class DashboardActivity : Activity() {
             val safeL = insetLeft.coerceAtMost((w * 0.06f).toInt())
             val safeR = insetRight.coerceAtMost((w * 0.06f).toInt())
             visRect.set(safeL, topBar, w - safeR, h)
-            renderer.draw(canvas, w, h, visRect)
+            try {
+                renderer.draw(canvas, w, h, visRect, isPhone = true)
+            } catch (t: Throwable) {
+                t.printStackTrace()
+            }
         }
     }
 }

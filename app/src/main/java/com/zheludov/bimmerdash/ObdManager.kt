@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.zheludov.bimmerdash
+import android.os.SystemClock
+import org.json.JSONObject
+import java.io.File
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -9,7 +12,6 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import java.io.InputStream
 import java.io.OutputStream
@@ -36,6 +38,7 @@ object ObdManager {
     @Volatile var errorDetail: String = ""
     @Volatile var compactScreenActive: Boolean = false
     @Volatile var peakBoost: Double = 0.0
+    @Volatile private var lowBoostSinceMs: Long = 0L
     @Volatile var lastAtfRaw: String = "—"
     @Volatile var lastCabinRaw: String = "—"
     @Volatile var isInstantFuelLph: Boolean = false
@@ -102,7 +105,20 @@ object ObdManager {
 
     fun resetPeakBoost() {
         peakBoost = 0.0
+        lowBoostSinceMs = 0L
         notifyData()
+    }
+
+    @Volatile private var peakBoostTs: Long = 0L
+    private fun updatePeakBoost(boost: Double) {
+        val now = SystemClock.elapsedRealtime()
+        if (boost > peakBoost) {
+            peakBoost = boost
+            peakBoostTs = now
+        } else if (peakBoost > 0.0 && now - peakBoostTs > 10_000L) {
+            peakBoost = boost.coerceAtLeast(0.0)
+            peakBoostTs = now
+        }
     }
 
     private fun ensureFuelLoaded(ctx: Context) {
@@ -206,7 +222,7 @@ object ObdManager {
             while (demoRunning) {
                 t += 0.24
                 val boost = 0.65 + sin(t) * 0.72
-                peakBoost = max(peakBoost, boost)
+                updatePeakBoost(boost)
                 isInstantFuelLph = false
                 // Показываем в демо все 3 температурные зоны: ОЖ ~91 (амбер), Масло ~108..114 (амбер->красный), АКПП ~54 (синий)
                 values[SensorType.COOLANT.id] = 91.0 + sin(t * 0.22) * 3.0
@@ -255,8 +271,139 @@ object ObdManager {
     }
 
     @SuppressLint("MissingPermission")
+    fun runFullCarDump(ctx: Context, onDone: (String) -> Unit) {
+        val appCtx = ctx.applicationContext
+        val dumpItems = listOf(
+            "7DF" to "0100",
+            "7DF" to "0120",
+            "7DF" to "0140",
+            "7DF" to "0105",
+            "7DF" to "015C",
+            "7DF" to "010B",
+            "7DF" to "010F",
+            "7DF" to "0146",
+            "7E1" to "22F190",
+            "7E1" to "22DA12",
+            "7E1" to "221940",
+            "7E1" to "223003",
+            "7E1" to "22D111",
+            "7E1" to "224001",
+            "18" to "22F190",
+            "18" to "22DA12",
+            "12" to "22F190",
+            "78" to "22D95C",
+            "78" to "22D905",
+            "78" to "22D954",
+            "60" to "22D10D",
+            "60" to "22D115"
+        )
+        runUdsBatchProbe(appCtx, dumpItems) { res ->
+            saveCarDumpFromLog(appCtx, res)
+            detectAndSaveSupportedSensors(appCtx, res)
+            onDone(res)
+        }
+    }
+
+    private fun saveCarDumpFromLog(appCtx: Context, logText: String) {
+        try {
+            val file = File(appCtx.filesDir, "last_car_dump.json")
+            val json = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+            val rx = Regex("^\\[([^/]+)/([^\\]]+)]\\s*->\\s*(.*)$")
+            logText.lines().forEach { line ->
+                val m = rx.find(line.trim()) ?: return@forEach
+                val key = "{m.groupValues[1].uppercase()}/{m.groupValues[2].uppercase()}"
+                json.put(key, m.groupValues[3].trim())
+            }
+            file.writeText(json.toString(2))
+        } catch (_: Exception) {}
+    }
+
+        private fun detectAndSaveSupportedSensors(appCtx: Context, logText: String) {
+        try {
+            val found = mutableSetOf<String>()
+            val rx = Regex("^\\[([^/]+)/([^\\]]+)]\\s*->\\s*(.*)$")
+            val pidMap = mapOf(
+                0x04 to SensorType.LOAD.id,
+                0x05 to SensorType.COOLANT.id,
+                0x0B to SensorType.BOOST.id,
+                0x0C to SensorType.RPM.id,
+                0x0D to SensorType.SPEED.id,
+                0x0E to SensorType.TIMING.id,
+                0x0F to SensorType.INTAKE.id,
+                0x10 to SensorType.MAF.id,
+                0x11 to SensorType.THROTTLE.id,
+                0x23 to SensorType.FUEL_RAIL.id,
+                0x2F to SensorType.FUEL_REM.id,
+                0x33 to SensorType.BARO.id,
+                0x3C to SensorType.CATALYST.id,
+                0x42 to SensorType.VOLTAGE.id,
+                0x44 to SensorType.AFR.id,
+                0x46 to SensorType.AMBIENT.id,
+                0x5C to SensorType.OIL.id,
+                0x62 to SensorType.TORQUE_PCT.id
+            )
+            logText.lines().forEach { line ->
+                val m = rx.find(line.trim()) ?: return@forEach
+                val ecu = m.groupValues[1].uppercase()
+                val pid = m.groupValues[2].uppercase()
+                val raw = m.groupValues[3].uppercase()
+                if (raw.contains("NO DATA") || raw.contains("7F22") || raw.contains("ERROR") || raw.contains("TIMEOUT")) return@forEach
+
+                if (ecu == "7DF" && (pid == "0100" || pid == "0120" || pid == "0140")) {
+                    val basePid = pid.substring(2, 4).toInt(16)
+                    val clean = extractCleanHexPayload(raw)
+                    val prefix = "41" + pid.substring(2, 4)
+                    val idx = clean.indexOf(prefix)
+                    if (idx >= 0 && clean.length >= idx + prefix.length + 8) {
+                        val mask = clean.substring(idx + prefix.length, idx + prefix.length + 8).toLongOrNull(16) ?: 0L
+                        for (bit in 0 until 32) {
+                            if ((mask and (1L shl (31 - bit))) != 0L) {
+                                val p = basePid + bit + 1
+                                pidMap[p]?.let { found.add(it) }
+                            }
+                        }
+                    }
+                } else if ((ecu == "7E1" || ecu == "18") && raw.contains("62")) {
+                    found.add(SensorType.ATF.id)
+                } else if (ecu == "78" && raw.contains("62")) {
+                    found.add(SensorType.CABIN.id)
+                }
+            }
+            if (found.contains(SensorType.FUEL_REM.id)) found.add(SensorType.FUEL_FREE.id)
+            if (found.contains(SensorType.MAF.id) || found.contains(SensorType.SPEED.id)) {
+                found.add(SensorType.FUEL_INST.id)
+                found.add(SensorType.FUEL_TRIP.id)
+                found.add(SensorType.FUEL_AVG.id)
+            }
+            if (found.isNotEmpty()) {
+                Prefs.setSupportedSensors(appCtx, found)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun replayUdsFromDump(appCtx: Context, items: List<Pair<String, String>>): String {
+        val file = File(appCtx.filesDir, "last_car_dump.json")
+        if (!file.exists()) {
+            return "Демо-дамп не найден. Сначала нажмите «Снять полный дамп авто» в машине."
+        }
+        return try {
+            val json = JSONObject(file.readText())
+            items.joinToString("\n") { (ecu, pid) ->
+                val key = "${ecu.uppercase()}/${pid.uppercase()}"
+                val ans = if (json.has(key)) json.getString(key) else "NO DATA (нет в дампе)"
+                "[$key] -> $ans"
+            }
+        } catch (e: Exception) {
+            "Ошибка чтения дампа: {e.message}"
+        }
+    }
+
     fun runUdsBatchProbe(ctx: Context, items: List<Pair<String, String>>, onDone: (String) -> Unit) {
         val appCtx = ctx.applicationContext
+        if (Prefs.isDemoMode(appCtx) && state != State.CONNECTED) {
+            onDone(replayUdsFromDump(appCtx, items))
+            return
+        }
         if (running && state == State.CONNECTED) {
             probeQueue.add(UdsProbeTask(items, onDone))
             return
@@ -464,7 +611,7 @@ object ObdManager {
                                             val mapKpa = h.substring(0, 2).toInt(16).toDouble()
                                             val bar = (mapKpa - baroKpa) / 100.0
                                             values[s.id] = bar
-                                            if (bar > peakBoost) peakBoost = bar
+                                            updatePeakBoost(bar)
                                         }
                                     }
                                 }
@@ -665,11 +812,28 @@ object ObdManager {
         timeoutMs: Long,
         checkRunning: Boolean
     ): String? {
+        val cleanEcu = ecuHex.trim().uppercase()
+        if (cleanEcu.length == 3) {
+            sendCmdRaw(out, inp, "ATCEA", 500, checkRunning)
+            sendCmdRaw(out, inp, "ATSH$cleanEcu", 500, checkRunning)
+            val ecuInt = cleanEcu.toIntOrNull(16)
+            if (cleanEcu.startsWith("7E") && ecuInt != null && ecuInt in 0x7E0..0x7E7) {
+                val rxHex = (ecuInt + 8).toString(16).uppercase()
+                sendCmdRaw(out, inp, "ATCRA$rxHex", 500, checkRunning)
+                sendCmdRaw(out, inp, "ATFCSH$cleanEcu", 500, checkRunning)
+                sendCmdRaw(out, inp, "ATFCSD300000", 500, checkRunning)
+                sendCmdRaw(out, inp, "ATFCSM1", 500, checkRunning)
+            } else {
+                sendCmdRaw(out, inp, "ATCRA", 500, checkRunning)
+                sendCmdRaw(out, inp, "ATFCSM0", 500, checkRunning)
+            }
+            return sendCmdRaw(out, inp, pidHex, timeoutMs, checkRunning)
+        }
         sendCmdRaw(out, inp, "ATSH6F1", 500, checkRunning)
-        sendCmdRaw(out, inp, "ATCEA$ecuHex", 500, checkRunning)
-        sendCmdRaw(out, inp, "ATCRA6$ecuHex", 500, checkRunning)
+        sendCmdRaw(out, inp, "ATCEA$cleanEcu", 500, checkRunning)
+        sendCmdRaw(out, inp, "ATCRA6$cleanEcu", 500, checkRunning)
         sendCmdRaw(out, inp, "ATFCSH6F1", 500, checkRunning)
-        sendCmdRaw(out, inp, "ATFCSD${ecuHex}300000", 500, checkRunning)
+        sendCmdRaw(out, inp, "ATFCSD${cleanEcu}300000", 500, checkRunning)
         sendCmdRaw(out, inp, "ATFCSM1", 500, checkRunning)
         return sendCmdRaw(out, inp, pidHex, timeoutMs, checkRunning)
     }
@@ -700,23 +864,26 @@ object ObdManager {
         if (pid.length < 4) return
         val expectedPrefix = if (pid.startsWith("22")) "62" + pid.substring(2) else pid
         try {
-            val r = queryBmwUdsRaw(out, inp, "18", pid, 1300, true)
+            var r = queryBmwUdsRaw(out, inp, "7E1", pid, 1300, true)
+            if (r == null || r.contains("NO DATA", true)) {
+                r = queryBmwUdsRaw(out, inp, "18", pid, 1300, true)
+            }
             lastAtfRaw = r?.replace("\r", " ")?.replace("\n", " ")?.replace(">", "")?.trim() ?: "timeout"
             if (r != null) {
                 val clean = extractCleanHexPayload(r)
                 val idx = clean.indexOf(expectedPrefix)
                 if (idx >= 0) {
                     val dataHex = clean.substring(idx + expectedPrefix.length)
-                    val rawVal = when {
-                        dataHex.length >= 4 -> dataHex.substring(0, 4).toInt(16)
-                        dataHex.length >= 2 -> dataHex.substring(0, 2).toInt(16)
+                    val offset = Prefs.getAtfOffset(ctx)
+                    val temp2 = if (dataHex.length >= 4) dataHex.substring(0, 4).toInt(16) + offset else null
+                    val temp1 = if (dataHex.length >= 2) dataHex.substring(0, 2).toInt(16) + offset else null
+                    val temp = when {
+                        temp2 != null && temp2 in -45.0..180.0 -> temp2
+                        temp1 != null && temp1 in -45.0..180.0 -> temp1
                         else -> null
                     }
-                    if (rawVal != null) {
-                        val temp = rawVal + Prefs.getAtfOffset(ctx)
-                        if (temp in -45.0..180.0) {
-                            values[SensorType.ATF.id] = temp
-                        }
+                    if (temp != null) {
+                        values[SensorType.ATF.id] = temp
                     }
                 }
             }

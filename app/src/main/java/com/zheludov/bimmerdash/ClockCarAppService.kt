@@ -10,6 +10,7 @@ import androidx.car.app.AppManager
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
@@ -559,7 +560,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Оформление, шкалы и язык", "Appearance, Scales & Language"))
-                    .addText("${S.themeTitle(carContext, Prefs.getTheme(carContext))} • ${grid}×${grid} • CW $cw • ${String.format(Locale.US, "%.1f bar", Prefs.getBoostMaxBar(carContext))}")
+                    .addText("${S.styleTitle(carContext, Prefs.getStyle(carContext))} • ${S.themeTitle(carContext, Prefs.getTheme(carContext))} • ${grid}×${grid}")
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(AppearanceScreen(carContext)) }
                     .build()
@@ -634,7 +635,7 @@ class SensorSlotsScreen(carContext: CarContext) : Screen(carContext) {
                     .addText(S.slotFullTitle(carContext, curId))
                     .setBrowsable(true)
                     .setOnClickListener {
-                        screenManager.push(SensorPickerScreen(carContext, showTop, i))
+                        screenManager.push(SensorCategoryScreen(carContext, showTop, i))
                     }
                     .build()
             )
@@ -648,13 +649,79 @@ class SensorSlotsScreen(carContext: CarContext) : Screen(carContext) {
     }
 }
 
-class SensorPickerScreen(
+enum class SensorCategory(val ru: String, val en: String) {
+    TEMPS("Температуры", "Temperatures"),
+    BOOST_AIR("Наддув и воздух", "Boost & Air"),
+    FUEL("Топливо и расход", "Fuel & Economy"),
+    ENGINE("Двигатель и ЭБУ", "Engine & ECU"),
+    CUSTOM("Пользовательские (PID/UDS)", "Custom (PID/UDS)"),
+    ALL("Все датчики", "All Sensors")
+}
+
+private fun getSafeListLimit(carContext: CarContext): Int {
+    return try {
+        val cm = carContext.getCarService(ConstraintManager::class.java)
+        cm.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST).coerceIn(6, 100)
+    } catch (_: Exception) {
+        6
+    }
+}
+
+class SensorCategoryScreen(
     carContext: CarContext,
     private val isTop: Boolean,
     private val slotIdx: Int
 ) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val list = ItemList.Builder()
+        val hasCustom = Prefs.getCustomSensors(carContext).isNotEmpty()
+        val cats = listOf(
+            SensorCategory.TEMPS,
+            SensorCategory.BOOST_AIR,
+            SensorCategory.FUEL,
+            SensorCategory.ENGINE
+        ) + (if (hasCustom) listOf(SensorCategory.CUSTOM) else emptyList()) + listOf(SensorCategory.ALL)
+
+        cats.forEach { cat ->
+            list.addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, cat.ru, cat.en))
+                    .setBrowsable(true)
+                    .setOnClickListener {
+                        screenManager.push(SensorPickerScreen(carContext, isTop, slotIdx, cat))
+                    }
+                    .build()
+            )
+        }
+
+        val slotTitle = if (isTop) S.t(carContext, "Шкала {slotIdx + 1}", "Gauge {slotIdx + 1}")
+        else S.t(carContext, "Слот {slotIdx + 1}", "Slot {slotIdx + 1}")
+
+        return ListTemplate.Builder()
+            .setTitle("slotTitle — " + S.t(carContext, "Категории", "Categories"))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+class SensorPickerScreen(
+    carContext: CarContext,
+    private val isTop: Boolean,
+    private val slotIdx: Int,
+    private val category: SensorCategory = SensorCategory.ALL
+) : Screen(carContext) {
 
     private var page = 0
+
+    private fun categoryOf(st: SensorType): SensorCategory = when (st) {
+        SensorType.COOLANT, SensorType.OIL, SensorType.ATF, SensorType.CABIN,
+        SensorType.INTAKE, SensorType.AMBIENT, SensorType.CATALYST -> SensorCategory.TEMPS
+        SensorType.BOOST, SensorType.MAF, SensorType.BARO, SensorType.THROTTLE -> SensorCategory.BOOST_AIR
+        SensorType.FUEL_REM, SensorType.FUEL_FREE, SensorType.FUEL_INST,
+        SensorType.FUEL_TRIP, SensorType.FUEL_AVG, SensorType.FUEL_RAIL, SensorType.AFR -> SensorCategory.FUEL
+        else -> SensorCategory.ENGINE
+    }
 
     override fun onGetTemplate(): Template {
         val currentId = if (isTop) {
@@ -663,45 +730,61 @@ class SensorPickerScreen(
             Prefs.getBottomSlotIds(carContext).getOrNull(slotIdx) ?: ""
         }
 
+        val supported = Prefs.getSupportedSensors(carContext)
         val allItems = mutableListOf<Triple<String, String, String>>()
-        SensorType.values().forEach { st ->
-            allItems.add(Triple(st.id, S.sensorShort(carContext, st), S.sensorFull(carContext, st)))
+
+        if (category != SensorCategory.CUSTOM) {
+            SensorType.values().forEach { st ->
+                if (category == SensorCategory.ALL || categoryOf(st) == category) {
+                    if (supported.isEmpty() || category == SensorCategory.ALL || supported.contains(st.id)) {
+                        allItems.add(Triple(st.id, S.sensorShort(carContext, st), S.sensorFull(carContext, st)))
+                    }
+                }
+            }
         }
-        Prefs.getCustomSensors(carContext).forEach { cs ->
-            val tag = if (cs.ecu.isBlank()) "OBD ${cs.pid}" else "UDS ${cs.ecu}/${cs.pid}"
-            allItems.add(Triple(cs.id, cs.name, "${cs.name} [$tag]"))
+        if (category == SensorCategory.CUSTOM || category == SensorCategory.ALL) {
+            Prefs.getCustomSensors(carContext).forEach { cs ->
+                val tag = if (cs.ecu.isBlank()) "OBD {cs.pid}" else "UDS {cs.ecu}/{cs.pid}"
+                allItems.add(Triple(cs.id, cs.name, "{cs.name} [tag]"))
+            }
         }
 
-        val pageSize = 5
+        val maxRows = getSafeListLimit(carContext)
+        val needsPaging = allItems.size > maxRows
+        val pageSize = if (needsPaging) (maxRows - 1).coerceAtLeast(1) else maxRows
         val totalPages = ((allItems.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         if (page >= totalPages) page = 0
 
         val from = page * pageSize
         val to = minOf(from + pageSize, allItems.size)
-        val slice = allItems.subList(from, to)
+        val slice = if (allItems.isEmpty()) emptyList() else allItems.subList(from, to)
 
         val list = ItemList.Builder()
-        slice.forEach { (id, shortName, fullName) ->
-            val prefix = if (id == currentId) "✓ " else ""
-            list.addItem(
-                Row.Builder()
-                    .setTitle("$prefix$shortName")
-                    .addText(fullName)
-                    .setOnClickListener {
-                        if (isTop) Prefs.setTopSlotId(carContext, slotIdx, id)
-                        else Prefs.setBottomSlotId(carContext, slotIdx, id)
-                        CarToast.makeText(carContext, shortName, CarToast.LENGTH_SHORT).show()
-                        screenManager.pop()
-                    }
-                    .build()
-            )
+        if (slice.isEmpty()) {
+            list.addItem(Row.Builder().setTitle(S.t(carContext, "Нет доступных датчиков", "No available sensors")).build())
+        } else {
+            slice.forEach { (id, shortName, fullName) ->
+                val prefix = if (id == currentId) "✓ " else ""
+                list.addItem(
+                    Row.Builder()
+                        .setTitle("prefixshortName")
+                        .addText(fullName)
+                        .setOnClickListener {
+                            if (isTop) Prefs.setTopSlotId(carContext, slotIdx, id)
+                            else Prefs.setBottomSlotId(carContext, slotIdx, id)
+                            CarToast.makeText(carContext, shortName, CarToast.LENGTH_SHORT).show()
+                            screenManager.popToRoot()
+                        }
+                        .build()
+                )
+            }
         }
 
         if (totalPages > 1) {
             val nextPageNum = ((page + 1) % totalPages) + 1
             list.addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Далее → (стр. $nextPageNum из $totalPages)", "Next page → ($nextPageNum / $totalPages)"))
+                    .setTitle(S.t(carContext, "Далее → (стр. nextPageNum из totalPages)", "Next page → (nextPageNum / totalPages)"))
                     .setOnClickListener {
                         page = (page + 1) % totalPages
                         invalidate()
@@ -710,11 +793,11 @@ class SensorPickerScreen(
             )
         }
 
-        val slotTitle = if (isTop) S.t(carContext, "Шкала ${slotIdx + 1}", "Gauge ${slotIdx + 1}")
-        else S.t(carContext, "Слот ${slotIdx + 1}", "Slot ${slotIdx + 1}")
+        val catTitle = S.t(carContext, category.ru, category.en)
+        val title = if (totalPages > 1) "catTitle ({page + 1}/totalPages)" else catTitle
 
         return ListTemplate.Builder()
-            .setTitle("$slotTitle (${page + 1}/$totalPages)")
+            .setTitle(title)
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()
@@ -760,6 +843,14 @@ class AppearanceScreen(carContext: CarContext) : Screen(carContext) {
         val cw = Prefs.getCoolwalkCount(carContext)
         val boostMax = Prefs.getBoostMaxBar(carContext)
         val list = ItemList.Builder()
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "Стиль дизайна", "Design Style"))
+                    .addText(S.styleTitle(carContext, Prefs.getStyle(carContext)))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(StylePickerScreen(carContext)) }
+                    .build()
+            )
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Цветовая тема", "Color Theme"))
@@ -835,6 +926,31 @@ class ThemePickerScreen(carContext: CarContext) : Screen(carContext) {
         }
         return ListTemplate.Builder()
             .setTitle(S.t(carContext, "Цветовая тема", "Color Theme"))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+class StylePickerScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val cur = Prefs.getStyle(carContext)
+        val list = ItemList.Builder()
+        DashStyle.values().forEach { st ->
+            val label = S.styleTitle(carContext, st)
+            list.addItem(
+                Row.Builder()
+                    .setTitle(if (st == cur) "✓ $label" else label)
+                    .setOnClickListener {
+                        Prefs.setStyle(carContext, st)
+                        CarToast.makeText(carContext, label, CarToast.LENGTH_SHORT).show()
+                        screenManager.pop()
+                    }
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle(S.t(carContext, "Стиль дизайна", "Design Style"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()

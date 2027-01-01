@@ -22,9 +22,9 @@ enum class CarProfile(
     val defaultCabinOffset: Double,
     val supportsBmwUds: Boolean
 ) {
+    E_SERIES("e_series", "18", "221940", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     F_SERIES("f_series", "18", "22DA12", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     G_SERIES("g_series", "18", "22DA12", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
-    E_SERIES("e_series", "18", "221940", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     GENERIC_OBD("generic", "", "", 1.0, 0.0, "", "", 1.0, 0.0, false)
 }
 
@@ -77,7 +77,12 @@ data class CustomSensor(
     val maxVal: Double
 )
 
-enum class PhoneOrientation(val id: String) { LANDSCAPE("landscape"), PORTRAIT("portrait"), AUTO("auto") }
+enum class PhoneOrientation(val id: String) { AUTO("auto"), LANDSCAPE("landscape"), PORTRAIT("portrait") }
+
+enum class DashStyle(val id: String) {
+    STANDARD("standard"),
+    MINIMAL("minimal")
+}
 
 enum class BackdropStyle { TRICOLOR, AMBER_GLOW, BLUE_GLOW, NONE }
 
@@ -180,6 +185,19 @@ object Prefs {
 
     fun setTheme(ctx: Context, theme: DashTheme) {
         sp(ctx).edit().putInt("theme_v1", theme.ordinal).apply()
+        notifyChanged()
+    }
+
+    fun getStyle(ctx: Context): DashStyle {
+        val id = sp(ctx).getString("dash_style_v1", DashStyle.STANDARD.id) ?: DashStyle.STANDARD.id
+        return when (id) {
+            DashStyle.MINIMAL.id -> DashStyle.MINIMAL
+            else -> DashStyle.STANDARD
+        }
+    }
+
+    fun setStyle(ctx: Context, style: DashStyle) {
+        sp(ctx).edit().putString("dash_style_v1", style.id).apply()
         notifyChanged()
     }
 
@@ -359,11 +377,30 @@ object Prefs {
     fun isDemoMode(ctx: Context): Boolean = sp(ctx).getBoolean("demo_mode", false)
     fun setDemoMode(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("demo_mode", v).apply(); notifyChanged() }
 
+    fun getSupportedSensors(ctx: Context): Set<String> {
+        val raw = sp(ctx).getString("supported_sensors", "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun setSupportedSensors(ctx: Context, ids: Set<String>) {
+        sp(ctx).edit().putString("supported_sensors", ids.joinToString(",")).apply()
+        notifyChanged()
+    }
+
     // Ориентация дашборда на смартфоне
     fun getPhoneOrientation(ctx: Context): PhoneOrientation {
-        val id = sp(ctx).getString("phone_orient", PhoneOrientation.LANDSCAPE.id) ?: PhoneOrientation.LANDSCAPE.id
-        return PhoneOrientation.values().firstOrNull { it.id == id } ?: PhoneOrientation.LANDSCAPE
+        val id = sp(ctx).getString("phone_orient", PhoneOrientation.AUTO.id) ?: PhoneOrientation.AUTO.id
+        return PhoneOrientation.values().firstOrNull { it.id == id } ?: PhoneOrientation.AUTO
     }
+    fun getPhoneFontScale(ctx: Context): Float =
+        sp(ctx).getFloat("phone_font_scale", 1.0f).coerceIn(0.7f, 2.0f)
+
+    fun setPhoneFontScale(ctx: Context, scale: Float) {
+        val clamped = (kotlin.math.round(scale.coerceIn(0.7f, 2.0f) * 10f) / 10f)
+        sp(ctx).edit().putFloat("phone_font_scale", clamped).apply()
+        notifyChanged()
+    }
+
     fun setPhoneOrientation(ctx: Context, orient: PhoneOrientation) {
         sp(ctx).edit().putString("phone_orient", orient.id).apply()
         notifyChanged()

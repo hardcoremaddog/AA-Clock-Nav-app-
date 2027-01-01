@@ -15,6 +15,11 @@ object S {
         DashTheme.SPORT_BLUE -> t(ctx, "Спорт Синий", "Sport Blue")
     }
 
+    fun styleTitle(ctx: Context, style: DashStyle): String = when (style) {
+        DashStyle.STANDARD -> t(ctx, "Стандартный", "Standard")
+        DashStyle.MINIMAL -> t(ctx, "Минимализм", "Minimalism")
+    }
+
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {
         CarProfile.F_SERIES -> t(ctx, "BMW F-серия", "BMW F-Series")
         CarProfile.G_SERIES -> t(ctx, "BMW G-серия", "BMW G-Series")

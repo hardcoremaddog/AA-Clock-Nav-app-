@@ -26,7 +26,7 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private data class StatusItemUi(val text: TextView, val greenBar: View)
+    private data class StatusItemUi(val text: TextView, val checkMark: TextView)
 
     private lateinit var btRow: StatusItemUi
     private lateinit var adapterRow: StatusItemUi
@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var diagStatusTv: TextView
     private lateinit var udsLogTv: TextView
     private lateinit var boostValTv: TextView
+    private lateinit var fontScaleValTv: TextView
 
     private lateinit var grid3Btn: Button
     private lateinit var grid4Btn: Button
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var cw6Btn: Button
     private lateinit var cw8Btn: Button
     private lateinit var orientBtns: Map<PhoneOrientation, Button>
+    private lateinit var styleBtns: Map<DashStyle, Button>
     private lateinit var themeBtns: Map<DashTheme, Button>
     private lateinit var topSlotBtns: List<Button>
     private lateinit var bottomSlotBtns: List<Button>
@@ -65,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var probePidEt: EditText
 
     private val weatherListener: () -> Unit = { runOnUiThread { updateWeatherUi() } }
+    private var pendingNotifCheck = false
     private val obdStateListener: () -> Unit = { runOnUiThread { if (::obdConnectBtn.isInitialized) refreshAllUi() } }
 
     private fun isAutoLaunchDash(): Boolean =
@@ -234,11 +237,13 @@ class MainActivity : Activity() {
             return card
         }
 
-        // Строка статуса без галочек: если активно — тонкая зелёная полоска снизу
+        // Строка статуса: если активно — зелёная галочка справа
         fun createStatusRow(parent: LinearLayout, onClick: () -> Unit): StatusItemUi {
             val wrap = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 background = roundedBg("#0C1018", "#1D2536", 12)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -248,20 +253,20 @@ class MainActivity : Activity() {
             val tv = TextView(this).apply {
                 textSize = 14f
                 setTextColor(Color.parseColor("#E2E8F0"))
-                setPadding(dp(14), dp(12), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val bar = View(this).apply {
-                background = roundedBg("#22C55E", null, 3)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)).apply {
-                    leftMargin = dp(12)
-                    rightMargin = dp(12)
-                    bottomMargin = dp(2)
-                }
+            val check = TextView(this).apply {
+                text = "\u2713"
+                textSize = 18f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.parseColor("#22C55E"))
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, 0, 0)
             }
             wrap.addView(tv)
-            wrap.addView(bar)
+            wrap.addView(check)
             parent.addView(wrap)
-            return StatusItemUi(tv, bar)
+            return StatusItemUi(tv, check)
         }
 
         fun primaryBtn(text: String, onClick: () -> Unit) = Button(this).apply {
@@ -425,6 +430,47 @@ class MainActivity : Activity() {
         orientBtns = oMap
         uiCard.addView(orientRow)
 
+        uiCard.addView(fieldLabel(S.t(this, "Размер шрифта на смартфоне", "Phone Font Size")))
+        val fontRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg("#0C1018", "#1D2536", 12)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        val fMinusBtn = Button(this).apply {
+            text = "−"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#161D2B", "#273247", 10)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(42))
+            setOnClickListener {
+                Prefs.setPhoneFontScale(this@MainActivity, Prefs.getPhoneFontScale(this@MainActivity) - 0.1f)
+                refreshAllUi()
+            }
+        }
+        fontScaleValTv = TextView(this).apply {
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val fPlusBtn = Button(this).apply {
+            text = "+"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#161D2B", "#273247", 10)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(42))
+            setOnClickListener {
+                Prefs.setPhoneFontScale(this@MainActivity, Prefs.getPhoneFontScale(this@MainActivity) + 0.1f)
+                refreshAllUi()
+            }
+        }
+        fontRow.addView(fMinusBtn)
+        fontRow.addView(fontScaleValTv)
+        fontRow.addView(fPlusBtn)
+        uiCard.addView(fontRow)
+
         // Длина шкалы наддува (− / значение / +)
         uiCard.addView(fieldLabel(S.t(this, "Максимум шкалы наддува (bar)", "Boost Gauge Max Scale (bar)")))
         val boostRow = LinearLayout(this).apply {
@@ -466,6 +512,25 @@ class MainActivity : Activity() {
         boostRow.addView(boostValTv)
         boostRow.addView(plusBtn)
         uiCard.addView(boostRow)
+
+        uiCard.addView(fieldLabel(S.t(this, "Стиль дизайна", "Design Style")))
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val sMap = mutableMapOf<DashStyle, Button>()
+        DashStyle.values().forEachIndexed { idx, st ->
+            val b = Button(this).apply {
+                text = S.styleTitle(this@MainActivity, st)
+                isAllCaps = false
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) leftMargin = dp(6)
+                }
+                setOnClickListener { Prefs.setStyle(this@MainActivity, st); refreshAllUi() }
+            }
+            sMap[st] = b
+            styleRow.addView(b)
+        }
+        styleBtns = sMap
+        uiCard.addView(styleRow)
 
         uiCard.addView(fieldLabel(S.t(this, "Цветовая тема", "Color Theme")))
         val themeRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -632,7 +697,7 @@ class MainActivity : Activity() {
         })
 
         engBox.addView(fieldLabel(S.t(this, "Ручной UDS-запрос (ECU hex и PID hex)", "Manual UDS Query (ECU hex & PID hex)")))
-        probeEcuEt = inputField("78", "78 / 60 / 18")
+        probeEcuEt = inputField("7E1", "7E1 / 78 / 60 / 18")
         probePidEt = inputField("22D95C", "22D95C")
         engBox.addView(probeEcuEt)
         engBox.addView(probePidEt.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) } })
@@ -658,6 +723,19 @@ class MainActivity : Activity() {
             ObdManager.runUdsBatchProbe(this, probes) { res ->
                 runOnUiThread { udsLogTv.text = res }
             }
+        })
+
+        engBox.addView(secondaryBtn(S.t(this, "Снять полный дамп авто (для Демо)", "Capture Full Car Dump (for Demo)")) {
+            udsLogTv.text = S.t(this, "Снимаю дамп OBD + 7E1 + UDS...", "Capturing OBD + 7E1 + UDS dump...")
+            ObdManager.runFullCarDump(this) { res ->
+                runOnUiThread { udsLogTv.text = res }
+            }
+        })
+
+        engBox.addView(secondaryBtn(S.t(this, "Скопировать лог / дамп", "Copy Log / Dump")) {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("BimmerDash Dump", udsLogTv.text.toString()))
+            android.widget.Toast.makeText(this, S.t(this, "Скопировано в буфер", "Copied to clipboard"), android.widget.Toast.LENGTH_SHORT).show()
         })
 
         udsLogTv = TextView(this).apply {
@@ -701,20 +779,20 @@ class MainActivity : Activity() {
         } else {
             S.t(this, "Доступ к Bluetooth — Нажмите для выдачи", "Bluetooth Access — Tap to grant")
         }
-        btRow.greenBar.visibility = if (btOk) View.VISIBLE else View.INVISIBLE
+        btRow.checkMark.visibility = if (btOk) View.VISIBLE else View.INVISIBLE
 
         adapterRow.text.text = S.t(this, "OBD-II адаптер — $adapterName", "OBD-II Adapter — $adapterName")
-        adapterRow.greenBar.visibility = if (adapterSaved) View.VISIBLE else View.INVISIBLE
+        adapterRow.checkMark.visibility = if (adapterSaved) View.VISIBLE else View.INVISIBLE
 
         mediaRow.text.text = if (mediaOk) {
             S.t(this, "Доступ к медиа — Активен", "Media Access — Active")
         } else {
             S.t(this, "Доступ к медиа — Нажмите для включения", "Media Access — Tap to enable")
         }
-        mediaRow.greenBar.visibility = if (mediaOk) View.VISIBLE else View.INVISIBLE
+        mediaRow.checkMark.visibility = if (mediaOk) View.VISIBLE else View.INVISIBLE
 
         profileRow.text.text = S.t(this, "Профиль автомобиля — ${S.profileTitle(this, Prefs.getCarProfile(this))}", "Vehicle Profile — ${S.profileTitle(this, Prefs.getCarProfile(this))}")
-        profileRow.greenBar.visibility = View.VISIBLE
+        profileRow.checkMark.visibility = View.VISIBLE
 
         // Кнопка ручного подключения OBD-II
         when (ObdManager.state) {
@@ -749,8 +827,12 @@ class MainActivity : Activity() {
         val curOrient = Prefs.getPhoneOrientation(this)
         orientBtns.forEach { (o, btn) -> styleToggle(btn, o == curOrient) }
 
+        fontScaleValTv.text = "${(Prefs.getPhoneFontScale(this) * 100f).toInt()}%"
         val boostMax = Prefs.getBoostMaxBar(this)
         boostValTv.text = String.format(Locale.US, "%.1f bar", boostMax)
+
+        val curStyle = Prefs.getStyle(this)
+        styleBtns.forEach { (st, btn) -> styleToggle(btn, st == curStyle) }
 
         val curTheme = Prefs.getTheme(this)
         themeBtns.forEach { (th, btn) -> styleToggle(btn, th == curTheme) }
@@ -908,11 +990,31 @@ class MainActivity : Activity() {
     }
 
     private fun openNotificationAccess() {
+        pendingNotifCheck = true
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         } catch (_: Exception) {
+            pendingNotifCheck = false
             Toast.makeText(this, S.t(this, "Откройте Настройки → Доступ к уведомлениям → BimmerDash", "Open Settings → Notification access → BimmerDash"), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun showRestrictedSettingsHelp() {
+        AlertDialog.Builder(this)
+            .setTitle(S.t(this, "Android заблокировал тумблер?", "Toggle Blocked by Android?"))
+            .setMessage(S.t(
+                this,
+                "Теперь в настройках появилась кнопка разблокировки:\n1. Нажмите «О приложении».\n2. Нажмите ⋮ справа вверху → «Разрешить доступ к настройкам».\n3. Вернитесь и снова включите доступ к уведомлениям.",
+                "The unlock option is now available:\n1. Tap 'App Info'.\n2. Tap ⋮ top-right → 'Allow restricted settings'.\n3. Return and enable Notification Access again."
+            ))
+            .setPositiveButton(S.t(this, "О приложении", "App Info")) { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                } catch (_: Exception) {}
+            }
+            .setNeutralButton(S.t(this, "К уведомлениям", "Notifications")) { _, _ -> openNotificationAccess() }
+            .setNegativeButton(S.t(this, "Закрыть", "Close"), null)
+            .show()
     }
 
     private fun pickAdapter() {

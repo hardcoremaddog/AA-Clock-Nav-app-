@@ -30,6 +30,7 @@ class SetupWizardActivity : Activity() {
 
     private val totalSteps = 7
     private var currentStep = 0
+    private var pendingNotifCheck = false
 
     private lateinit var stepCounterTv: TextView
     private lateinit var progressRow: LinearLayout
@@ -401,11 +402,30 @@ class SetupWizardActivity : Activity() {
             if (mediaOk) S.t(this, "Активен — обложки и управление плеером работают", "Active — album art & playback controls enabled")
             else S.t(this, "Нажмите и включите тумблер для BimmerDash", "Tap and enable the toggle for BimmerDash"),
             mediaOk
-        ) {
+                        ) {
+            pendingNotifCheck = true
             try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } catch (_: Exception) {
+                pendingNotifCheck = false
                 Toast.makeText(this, S.t(this, "Откройте Настройки → Доступ к уведомлениям", "Open Settings → Notification Access"), Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val scannedCnt = Prefs.getSupportedSensors(this).size
+        addSelectCard(
+            S.t(this, "4. Сканировать датчики авто (опционально)", "4. Scan Vehicle Sensors (optional)"),
+            if (scannedCnt > 0) S.t(this, "Найдено датчиков: scannedCnt (дамп сохранён)", "Sensors detected: scannedCnt (dump saved)")
+            else S.t(this, "Определит доступные PID и сохранит профиль для Демо", "Detects supported PIDs and saves Demo profile"),
+            scannedCnt > 0
+        ) {
+            Toast.makeText(this, S.t(this, "Сканирую датчики авто...", "Scanning vehicle sensors..."), Toast.LENGTH_SHORT).show()
+            ObdManager.runFullCarDump(this) { _ ->
+                runOnUiThread {
+                    val c = Prefs.getSupportedSensors(this).size
+                    Toast.makeText(this, S.t(this, "Готово! Найдено датчиков: c", "Done! Sensors found: c"), Toast.LENGTH_LONG).show()
+                    renderStep()
+                }
             }
         }
 
@@ -438,6 +458,19 @@ class SetupWizardActivity : Activity() {
                 "Choose a color theme, sensor count, and screen orientation when using the phone dashboard."
             )
         )
+
+        addSectionLabel(S.t(this, "Стиль дизайна", "Design Style"))
+        val curStyle = Prefs.getStyle(this)
+        DashStyle.values().forEach { st ->
+            val sub = when (st) {
+                DashStyle.STANDARD -> S.t(this, "Карточки, дуги и шкалы с засечкой пика", "Framed cards, arcs & peak gauge notch")
+                DashStyle.MINIMAL -> S.t(this, "Открытые неоновые кольца без рамок", "Frameless neon rings & clean layout")
+            }
+            addSelectCard(S.styleTitle(this, st), sub, st == curStyle) {
+                Prefs.setStyle(this, st)
+                renderStep()
+            }
+        }
 
         addSectionLabel(S.t(this, "Цветовая тема", "Color Theme"))
         val curTheme = Prefs.getTheme(this)
@@ -717,7 +750,7 @@ class SetupWizardActivity : Activity() {
         }
         line(S.t(this, "Профиль", "Profile"), S.profileTitle(this, Prefs.getCarProfile(this)))
         line(S.t(this, "Адаптер", "Adapter"), adapter)
-        line(S.t(this, "Тема и сетка", "Theme & Grid"), "${S.themeTitle(this, Prefs.getTheme(this))} • ${grid}×${grid}")
+        line(S.t(this, "Стиль и тема", "Style & Theme"), "${S.styleTitle(this, Prefs.getStyle(this))} • ${S.themeTitle(this, Prefs.getTheme(this))} • ${grid}×${grid}")
         line(S.t(this, "Ориентация", "Orientation"), orientationLabel(Prefs.getPhoneOrientation(this)))
         line(S.t(this, "Шкала наддува", "Boost Scale"), String.format(Locale.US, "до %.1f bar", Prefs.getBoostMaxBar(this)))
         line(S.t(this, "Шкалы", "Gauges"), topList)
