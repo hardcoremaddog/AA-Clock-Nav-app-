@@ -9,10 +9,10 @@
 - Never commit signing keys (`*.keystore`, `*.jks`) or passwords.
 - Talk to the maintainer in Russian.
 
-## Local copy & sync (`C:\BimmerDesk`)
-- The maintainer also keeps a local working copy on Windows at `C:\BimmerDesk` and wants it to stay up to date.
+## Local copy & sync (`C:\BimmerDesk`) — MANDATORY REMINDER
+- The maintainer keeps a local working copy on Windows at `C:\BimmerDesk` so they can build with their local `debug.keystore` and push the APK to the phone over ADB.
 - The cloud agent VM cannot write directly to `C:\BimmerDesk`; synchronization happens via GitHub (`dev` branch).
-- Always push finished changes to `origin/dev` and tell the maintainer the exact command to sync locally in `C:\BimmerDesk` (e.g., `git pull origin dev` or `.\tools\deploy.ps1 -Branch dev`).
+- **After EVERY push to `origin/dev`, ALWAYS end the reply with a ready-to-copy PowerShell block** reminding the maintainer to pull `dev` into `C:\BimmerDesk` and push the built APK to the phone's `/sdcard/Download/` folder (via `.\tools\deploy.ps1 -Branch dev -DownloadsOnly`, optionally also noting `.\tools\deploy.ps1 -Branch dev` for direct ADB install).
 
 ## Build
 - Android app, Kotlin, AGP 8.5.2, Gradle 8.7 (wrapper), JDK 17+, compileSdk/targetSdk 34, minSdk 26.
@@ -21,8 +21,11 @@
 - The cloud VM gets HTTP 429 from Maven Central; the project setup script installs Google's Maven Central mirror into `~/.gradle/init.d/maven-mirror.gradle`.
 - CI (`.github/workflows/build.yml`) builds a debug APK artifact on every push. It does not publish releases.
 
-## Installing on the phone
+## Installing / pushing APK to the phone
 - The cloud agent VM cannot reach the phone. From `C:\BimmerDesk` on Windows, the maintainer runs `tools/deploy.ps1`:
-  `git pull` → build with the local `debug.keystore` (JDK or Docker) → `adb install -r -i com.android.vending`.
-- Android Auto only lists apps whose installer is Google Play, hence `-i com.android.vending`.
-- After pushing to `dev`, remind the maintainer they can sync and deploy with `.\tools\deploy.ps1 -Branch dev` (or just `git pull` to update files without building/installing).
+  - Pull `dev` → build with local `debug.keystore` → push APK to `/sdcard/Download/BimmerDash-debug.apk`:
+    `cd C:\BimmerDesk; .\tools\deploy.ps1 -Branch dev -DownloadsOnly`
+  - Pull `dev` → build → install directly over ADB with Google Play installer tag (`-i com.android.vending` so Android Auto lists the app):
+    `cd C:\BimmerDesk; .\tools\deploy.ps1 -Branch dev`
+  - Both (push to Downloads + install directly):
+    `cd C:\BimmerDesk; .\tools\deploy.ps1 -Branch dev -PushToDownloads`

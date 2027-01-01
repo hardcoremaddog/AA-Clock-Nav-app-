@@ -19,6 +19,8 @@
 .EXAMPLE
     .\tools\deploy.ps1 -Branch dev
 .EXAMPLE
+    .\tools\deploy.ps1 -Branch dev -DownloadsOnly
+.EXAMPLE
     .\tools\deploy.ps1 -Connect 192.168.1.50:5555 -NoPull
 #>
 [CmdletBinding()]
@@ -27,11 +29,20 @@ param(
     [string]$Device,            # adb serial / ip:port when several devices are attached
     [string]$Connect,           # ip:port for wireless ADB (adb connect)
     [switch]$NoPull,            # build the current working tree as-is
-    [switch]$NoBuild,           # install the already built APK
+    [switch]$NoBuild,           # use the already built APK
     [switch]$Docker,            # force the Docker build even if a JDK is installed
     [switch]$Reinstall,         # uninstall first (WIPES app settings) - for key mismatch
-    [switch]$NoLaunch           # do not start the app after install
+    [switch]$NoLaunch,          # do not start the app after install
+    [switch]$PushToDownloads,   # also copy APK to /sdcard/Download/<DownloadName> via adb push
+    [switch]$DownloadsOnly,     # copy APK to /sdcard/Download/<DownloadName> and skip adb install
+    [switch]$NoInstall,         # skip adb install and launch
+    [string]$DownloadName = "BimmerDash-debug.apk"
 )
+
+if ($DownloadsOnly) {
+    $PushToDownloads = $true
+    $NoInstall = $true
+}
 
 $ErrorActionPreference = "Stop"
 $Package = "com.zheludov.bimmerdash"
@@ -58,8 +69,12 @@ if (-not (Test-Path (Join-Path $Root "debug.keystore"))) {
 if (-not $NoPull) {
     Step "Updating code from GitHub"
     Invoke-Native git @("fetch", "--prune", "origin")
-    if ($Branch) { Invoke-Native git @("checkout", $Branch) }
-    Invoke-Native git @("pull", "--ff-only")
+    if ($Branch) {
+        Invoke-Native git @("checkout", $Branch)
+        Invoke-Native git @("pull", "--ff-only", "origin", $Branch)
+    } else {
+        Invoke-Native git @("pull", "--ff-only")
+    }
     Write-Host ("Now at: " + (git log -1 --format="%h %s (%an)"))
 }
 
@@ -121,36 +136,44 @@ if (-not $Device) {
 }
 $adbArgs = @("-s", $Device)
 
-if ($Reinstall) {
-    Step "Uninstalling $Package (settings will be lost)"
-    & $adb @adbArgs uninstall $Package | Out-Host
+if ($PushToDownloads) {
+    $RemotePath = "/sdcard/Download/$DownloadName"
+    Step "Pushing APK to $Device ($RemotePath)"
+    Invoke-Native $adb ($adbArgs + @("push", $Apk, $RemotePath))
 }
 
-Step "Installing on $Device"
-# -i com.android.vending marks Google Play as the installer: Android Auto then
-# lists the app without KingInstaller/Shizuku.
-function Invoke-AdbCapture([string[]]$ArgList) {
-    # PS 5.1 turns redirected native stderr into terminating errors under "Stop".
-    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    try { return ((& $adb @adbArgs @ArgList 2>&1) | ForEach-Object { "$_" }) -join "`n" }
-    finally { $ErrorActionPreference = $old }
-}
-$out = Invoke-AdbCapture @("install", "-r", "-i", "com.android.vending", $Apk)
-Write-Host $out
-if ($out -notmatch "Success") {
-    if ($out -match "UPDATE_INCOMPATIBLE|signatures do not match") {
-        Fail "Signature mismatch with the installed app. Use the same debug.keystore, or re-run with -Reinstall (wipes settings)."
+if (-not $NoInstall) {
+    if ($Reinstall) {
+        Step "Uninstalling $Package (settings will be lost)"
+        & $adb @adbArgs uninstall $Package | Out-Host
     }
-    Write-Host "Install with Play installer tag failed, retrying plain install (app may be hidden in Android Auto)..." -ForegroundColor Yellow
-    $out = Invoke-AdbCapture @("install", "-r", $Apk)
+
+    Step "Installing on $Device"
+    # -i com.android.vending marks Google Play as the installer: Android Auto then
+    # lists the app without KingInstaller/Shizuku.
+    function Invoke-AdbCapture([string[]]$ArgList) {
+        # PS 5.1 turns redirected native stderr into terminating errors under "Stop".
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        try { return ((& $adb @adbArgs @ArgList 2>&1) | ForEach-Object { "$_" }) -join "`n" }
+        finally { $ErrorActionPreference = $old }
+    }
+    $out = Invoke-AdbCapture @("install", "-r", "-i", "com.android.vending", $Apk)
     Write-Host $out
-    if ($out -notmatch "Success") { Fail "adb install failed." }
-}
+    if ($out -notmatch "Success") {
+        if ($out -match "UPDATE_INCOMPATIBLE|signatures do not match") {
+            Fail "Signature mismatch with the installed app. Use the same debug.keystore, or re-run with -Reinstall (wipes settings)."
+        }
+        Write-Host "Install with Play installer tag failed, retrying plain install (app may be hidden in Android Auto)..." -ForegroundColor Yellow
+        $out = Invoke-AdbCapture @("install", "-r", $Apk)
+        Write-Host $out
+        if ($out -notmatch "Success") { Fail "adb install failed." }
+    }
 
-& $adb @adbArgs shell pm list packages -i $Package | Out-Host
+    & $adb @adbArgs shell pm list packages -i $Package | Out-Host
 
-if (-not $NoLaunch) {
-    Step "Launching BimmerDash"
-    & $adb @adbArgs shell monkey -p $Package -c android.intent.category.LAUNCHER 1 | Out-Null
+    if (-not $NoLaunch) {
+        Step "Launching BimmerDash"
+        & $adb @adbArgs shell monkey -p $Package -c android.intent.category.LAUNCHER 1 | Out-Null
+    }
 }
 Write-Host "`nDone." -ForegroundColor Green
