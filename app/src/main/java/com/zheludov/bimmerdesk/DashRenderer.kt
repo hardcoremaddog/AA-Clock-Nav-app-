@@ -91,10 +91,7 @@ class DashRenderer(private val ctx: Context) {
     }
 
     internal fun isPlayerVisible(isSmallTile: Boolean = false, isSplitCoolwalk: Boolean = false): Boolean {
-        val obdActive = ObdManager.isActiveOrDemo(ctx)
-        val ms = MediaManager.getState(ctx)
-        val hasMedia = ms.hasActiveSession || (Prefs.isDemoMode(ctx) && ms.title.isNotBlank())
-        if (!obdActive) return hasMedia
+        if (!ObdManager.isActiveOrDemo(ctx)) return false
         return Prefs.isShowPlayer(ctx) && !isSmallTile && !isSplitCoolwalk
     }
 
@@ -115,22 +112,8 @@ class DashRenderer(private val ctx: Context) {
         ObdManager.compactScreenActive = isSmallTile
 
         val obdActive = ObdManager.isActiveOrDemo(ctx)
-        val ms = MediaManager.getState(ctx)
-        val hasMedia = ms.hasActiveSession || (Prefs.isDemoMode(ctx) && ms.title.isNotBlank())
-
         if (!obdActive) {
-            if (!hasMedia) {
-                // Чистый экран: без OBD и без музыки
-                return
-            }
-            val pad = min(area.width(), height.toFloat()) * 0.026f
-            val playerRect = if (Prefs.isPlayerFullscreenWithoutObd(ctx)) {
-                RectF(area.left + pad, area.top + pad, area.right - pad, area.bottom - pad)
-            } else {
-                val w = min(area.width() * 0.38f, area.height() * 0.86f)
-                RectF(area.right - w - pad, area.top + pad, area.right - pad, area.bottom - pad)
-            }
-            drawPlayerCard(canvas, playerRect, theme, isPhone)
+            drawStandbyDashboard(canvas, area, theme, isSmallTile, isPhone)
             return
         }
 
@@ -1307,7 +1290,13 @@ class DashRenderer(private val ctx: Context) {
         }
     }
 
-    private fun drawClockOnly(canvas: Canvas, area: RectF, theme: DashTheme, isCompact: Boolean) {
+    private fun drawStandbyDashboard(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        isSmallTile: Boolean,
+        isPhone: Boolean
+    ) {
         val locale = if (Prefs.getLang(ctx) == AppLang.EN) Locale.US else Locale("ru")
         val dayFmt = SimpleDateFormat("EEEE", locale)
         val dateFmt = SimpleDateFormat("d MMMM", locale)
@@ -1316,56 +1305,423 @@ class DashRenderer(private val ctx: Context) {
         val dayStr = dayFmt.format(now).uppercase(locale)
         val dateStr = dateFmt.format(now)
 
-        val cx = area.centerX()
-        val cy = area.centerY()
+        val isWide = !isSmallTile && area.width() >= area.height() * 1.25f && area.width() >= 520f
+        if (isWide) {
+            drawStandbyWide(canvas, area, theme, timeStr, dayStr, dateStr, isPhone)
+        } else {
+            drawStandbyCompact(canvas, area, theme, timeStr, dayStr, dateStr, isPhone)
+        }
 
-        var clockSize = min(area.height() * 0.34f, area.width() * 0.28f)
+        if (ObdManager.state == ObdManager.State.CONNECTING) {
+            subPaint.textAlign = Paint.Align.CENTER
+            subPaint.letterSpacing = 0f
+            subPaint.textSize = max(14f, min(area.height() * 0.036f, 20f))
+            subPaint.color = (theme.sub and 0x00FFFFFF) or (0xB8 shl 24)
+            canvas.drawText(
+                S.t(ctx, "Подключение к OBD...", "Connecting to OBD..."),
+                area.centerX(),
+                area.bottom - max(12f, area.height() * 0.028f),
+                subPaint
+            )
+        }
+    }
+
+    private fun drawStandbyWide(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        timeStr: String,
+        dayStr: String,
+        dateStr: String,
+        isPhone: Boolean
+    ) {
+        val padX = min(area.width() * 0.055f, 76f)
+        val padY = min(area.height() * 0.085f, 44f)
+        val inner = RectF(area.left + padX, area.top + padY, area.right - padX, area.bottom - padY)
+
+        val leftW = inner.width() * 0.50f
+        val colGap = inner.width() * 0.045f
+        val leftRect = RectF(inner.left, inner.top, inner.left + leftW, inner.bottom)
+        val rightRect = RectF(inner.left + leftW + colGap, inner.top, inner.right, inner.bottom)
+
+        val phoneScale = if (isPhone) Prefs.getPhoneFontScale(ctx).coerceIn(0.85f, 1.20f) else 1f
+
+        // 1. Левая колонка: крупные часы, акцентная M-полоска, день недели и дата
+        var clockSize = min(inner.height() * 0.44f, leftRect.width() * 0.36f) * phoneScale
+        clockPaint.textAlign = Paint.Align.LEFT
         clockPaint.textSize = clockSize
         val cw = clockPaint.measureText(timeStr)
-        if (cw > area.width() * 0.86f) {
-            clockSize *= (area.width() * 0.86f / cw)
+        if (cw > leftRect.width() * 0.94f && cw > 0f) {
+            clockSize *= (leftRect.width() * 0.94f / cw)
             clockPaint.textSize = clockSize
         }
-        clockPaint.color = theme.text
-        canvas.drawText(timeStr, cx, cy - area.height() * 0.04f, clockPaint)
+        val clockBounds = Rect()
+        clockPaint.getTextBounds(timeStr, 0, timeStr.length, clockBounds)
+        val clockH = clockBounds.height().toFloat().coerceAtLeast(clockSize * 0.72f)
 
-        val lineW = min(area.width() * 0.24f, 132f)
-        val lineY = cy + area.height() * 0.03f
+        val barH = max(4.5f, min(inner.height() * 0.012f, 6.5f))
+        val barW = min(leftRect.width() * 0.42f, 184f)
+
+        var daySize = (min(inner.height() * 0.072f, 34f) * phoneScale).coerceIn(18f, 42f)
+        subPaint.textAlign = Paint.Align.LEFT
+        subPaint.letterSpacing = 0.08f
+        subPaint.textSize = daySize
+        val dw = subPaint.measureText(dayStr)
+        if (dw > leftRect.width() * 0.94f && dw > 0f) {
+            daySize *= (leftRect.width() * 0.94f / dw)
+            subPaint.textSize = daySize
+        }
+        val dayBounds = Rect()
+        subPaint.getTextBounds(dayStr, 0, dayStr.length, dayBounds)
+        val dayH = dayBounds.height().toFloat().coerceAtLeast(daySize * 0.75f)
+
+        var dateSize = (daySize * 0.86f).coerceAtLeast(16f)
+        unitPaint.textAlign = Paint.Align.LEFT
+        unitPaint.textSize = dateSize
+        val dtw = unitPaint.measureText(dateStr)
+        if (dtw > leftRect.width() * 0.94f && dtw > 0f) {
+            dateSize *= (leftRect.width() * 0.94f / dtw)
+            unitPaint.textSize = dateSize
+        }
+        val dateBounds = Rect()
+        unitPaint.getTextBounds(dateStr, 0, dateStr.length, dateBounds)
+        val dateH = dateBounds.height().toFloat().coerceAtLeast(dateSize * 0.75f)
+
+        val gap1 = inner.height() * 0.055f
+        val gap2 = inner.height() * 0.068f
+        val gap3 = inner.height() * 0.032f
+        val totalH = clockH + gap1 + barH + gap2 + dayH + gap3 + dateH
+
+        var y = leftRect.centerY() - totalH / 2f
+        val x = leftRect.left
+
+        clockPaint.color = theme.text
+        canvas.drawText(timeStr, x, y - clockBounds.top, clockPaint)
+        y += clockH + gap1
+
+        drawStandbyAccentBar(canvas, x, y, barW, barH, theme)
+        y += barH + gap2
+
+        subPaint.color = theme.text
+        canvas.drawText(dayStr, x, y - dayBounds.top, subPaint)
+        subPaint.letterSpacing = 0f
+        y += dayH + gap3
+
+        unitPaint.color = theme.sub
+        canvas.drawText(dateStr, x, y - dateBounds.top, unitPaint)
+
+        // Восстанавливаем textAlign по умолчанию
+        clockPaint.textAlign = Paint.Align.CENTER
+        subPaint.textAlign = Paint.Align.CENTER
+
+        // 2. Правая колонка: стильная стеклянная карточка погоды
+        val cardW = min(rightRect.width(), 540f)
+        val cardH = min(inner.height() * 0.86f, 340f).coerceAtLeast(min(inner.height(), 190f))
+        val card = RectF(
+            rightRect.centerX() - cardW / 2f,
+            rightRect.centerY() - cardH / 2f,
+            rightRect.centerX() + cardW / 2f,
+            rightRect.centerY() + cardH / 2f
+        )
+        drawStandbyWeatherCard(canvas, card, theme, compactSingleRow = false)
+    }
+
+    private fun drawStandbyCompact(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        timeStr: String,
+        dayStr: String,
+        dateStr: String,
+        isPhone: Boolean
+    ) {
+        val padX = min(area.width() * 0.06f, 36f)
+        val padY = min(area.height() * 0.055f, 36f)
+        val inner = RectF(area.left + padX, area.top + padY, area.right - padX, area.bottom - padY)
+        val cx = inner.centerX()
+        val isTallPortrait = inner.height() > inner.width() * 1.20f
+        val phoneScale = if (isPhone) Prefs.getPhoneFontScale(ctx).coerceIn(0.85f, 1.20f) else 1f
+
+        var clockSize = min(inner.height() * (if (isTallPortrait) 0.22f else 0.30f), inner.width() * 0.32f) * phoneScale
+        clockPaint.textAlign = Paint.Align.CENTER
+        clockPaint.textSize = clockSize
+        val cw = clockPaint.measureText(timeStr)
+        if (cw > inner.width() * 0.90f && cw > 0f) {
+            clockSize *= (inner.width() * 0.90f / cw)
+            clockPaint.textSize = clockSize
+        }
+        val clockBounds = Rect()
+        clockPaint.getTextBounds(timeStr, 0, timeStr.length, clockBounds)
+        val clockH = clockBounds.height().toFloat().coerceAtLeast(clockSize * 0.72f)
+
+        val barH = max(4f, min(inner.height() * 0.009f, 5.5f))
+        val barW = min(inner.width() * 0.34f, 140f)
+
+        val combineDateLine = !isTallPortrait
+        val dayLineText = if (combineDateLine) "$dayStr  •  $dateStr" else dayStr
+        var daySize = (min(inner.height() * (if (isTallPortrait) 0.042f else 0.068f), 30f) * phoneScale).coerceIn(15f, 34f)
+        subPaint.textAlign = Paint.Align.CENTER
+        subPaint.letterSpacing = if (combineDateLine) 0.03f else 0.08f
+        subPaint.textSize = daySize
+        val dw = subPaint.measureText(dayLineText)
+        if (dw > inner.width() * 0.92f && dw > 0f) {
+            daySize *= (inner.width() * 0.92f / dw)
+            subPaint.textSize = daySize
+        }
+        val dayBounds = Rect()
+        subPaint.getTextBounds(dayLineText, 0, dayLineText.length, dayBounds)
+        val dayH = dayBounds.height().toFloat().coerceAtLeast(daySize * 0.75f)
+
+        var dateSize = (daySize * 0.88f).coerceAtLeast(15f)
+        var dateH = 0f
+        val dateBounds = Rect()
+        if (!combineDateLine) {
+            unitPaint.textAlign = Paint.Align.CENTER
+            unitPaint.textSize = dateSize
+            val dtw = unitPaint.measureText(dateStr)
+            if (dtw > inner.width() * 0.90f && dtw > 0f) {
+                dateSize *= (inner.width() * 0.90f / dtw)
+                unitPaint.textSize = dateSize
+            }
+            unitPaint.getTextBounds(dateStr, 0, dateStr.length, dateBounds)
+            dateH = dateBounds.height().toFloat().coerceAtLeast(dateSize * 0.75f)
+        }
+
+        val cardW = min(inner.width() * 0.94f, 460f)
+        val cardH = if (isTallPortrait) {
+            min(inner.height() * 0.36f, 290f).coerceAtLeast(190f)
+        } else {
+            min(inner.height() * 0.24f, 92f).coerceAtLeast(58f)
+        }
+
+        val gap1 = inner.height() * (if (isTallPortrait) 0.035f else 0.045f)
+        val gap2 = inner.height() * (if (isTallPortrait) 0.038f else 0.055f)
+        val gap3 = if (combineDateLine) 0f else inner.height() * 0.020f
+        val gap4 = inner.height() * (if (isTallPortrait) 0.055f else 0.065f)
+        val totalH = clockH + gap1 + barH + gap2 + dayH + gap3 + dateH + gap4 + cardH
+
+        var y = inner.centerY() - totalH / 2f
+
+        clockPaint.color = theme.text
+        canvas.drawText(timeStr, cx, y - clockBounds.top, clockPaint)
+        y += clockH + gap1
+
+        drawStandbyAccentBar(canvas, cx - barW / 2f, y, barW, barH, theme)
+        y += barH + gap2
+
+        subPaint.color = theme.text
+        canvas.drawText(dayLineText, cx, y - dayBounds.top, subPaint)
+        subPaint.letterSpacing = 0f
+        y += dayH + gap3
+
+        if (!combineDateLine) {
+            unitPaint.color = theme.sub
+            canvas.drawText(dateStr, cx, y - dateBounds.top, unitPaint)
+            y += dateH
+        }
+        y += gap4
+
+        val card = RectF(cx - cardW / 2f, y, cx + cardW / 2f, y + cardH)
+        drawStandbyWeatherCard(canvas, card, theme, compactSingleRow = !isTallPortrait)
+        unitPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawStandbyAccentBar(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        theme: DashTheme
+    ) {
+        val r = height / 2f
+        val rect = RectF(left, top, left + width, top + height)
         if (theme.backdrop == BackdropStyle.TRICOLOR) {
-            val seg = lineW / 3f
-            val left = cx - lineW / 2f
+            val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val seg = width / 3f
             fillPaint.color = mLightBlue
-            canvas.drawRect(left, lineY, left + seg, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left, top, left + seg, top + height, fillPaint)
             fillPaint.color = mDarkBlue
-            canvas.drawRect(left + seg, lineY, left + seg * 2f, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left + seg, top, left + seg * 2f, top + height, fillPaint)
             fillPaint.color = mRed
-            canvas.drawRect(left + seg * 2f, lineY, left + lineW, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left + seg * 2f, top, left + width, top + height, fillPaint)
+            canvas.restore()
         } else {
             fillPaint.color = theme.accent
-            canvas.drawRoundRect(RectF(cx - lineW / 2f, lineY, cx + lineW / 2f, lineY + 4f), 2f, 2f, fillPaint)
+            canvas.drawRoundRect(rect, r, r, fillPaint)
         }
+    }
 
-        val daySize = max(20f, min(area.height() * 0.075f, 34f))
-        subPaint.textSize = daySize
-        subPaint.color = theme.text
-        canvas.drawText(dayStr, cx, lineY + daySize * 1.55f, subPaint)
+    private fun drawStandbyWeatherCard(
+        canvas: Canvas,
+        card: RectF,
+        theme: DashTheme,
+        compactSingleRow: Boolean
+    ) {
+        val radius = min(card.height() * (if (compactSingleRow) 0.28f else 0.11f), 26f)
+        val glassAlpha = if (theme.backdrop == BackdropStyle.NONE) {
+            Color.alpha(theme.cardGlass)
+        } else {
+            min(Color.alpha(theme.cardGlass), 164)
+        }
+        cardPaint.color = (theme.cardGlass and 0x00FFFFFF) or (glassAlpha shl 24)
+        canvas.drawRoundRect(card, radius, radius, cardPaint)
 
-        subPaint.textSize = daySize * 0.88f
-        subPaint.color = theme.sub
-        canvas.drawText(dateStr, cx, lineY + daySize * 2.75f, subPaint)
+        borderPaint.color = theme.border
+        borderPaint.strokeWidth = 1.5f
+        canvas.drawRoundRect(card, radius, radius, borderPaint)
 
         val w = WeatherManager.current
-        if (w != null) {
-            val sign = if (w.tempC > 0) "+" else ""
-            subPaint.textSize = max(20f, daySize * 0.95f)
-            subPaint.color = theme.accent
-            canvas.drawText("$sign${w.tempC}°C  •  ${S.weatherDesc(ctx, w.kind)}", cx, lineY + daySize * 4.15f, subPaint)
+        val city = Prefs.getCity(ctx)
+        val kind = w?.kind ?: WeatherKind.CLOUDY
+        val tempStr = if (w != null) {
+            "${if (w.tempC > 0) "+" else ""}${w.tempC}°"
+        } else {
+            "--°"
+        }
+        val descStr = if (w != null) S.weatherDesc(ctx, w.kind) else S.t(ctx, "Обновление погоды...", "Updating weather...")
+
+        if (compactSingleRow) {
+            val padX = card.width() * 0.06f
+            val iconR = min(card.height() * 0.28f, 20f).coerceAtLeast(11f)
+            val iconCx = card.left + padX + iconR
+            val iconCy = card.centerY()
+            drawWeatherIcon(canvas, iconCx, iconCy, iconR, kind, theme.accent)
+
+            val textX = iconCx + iconR * 1.45f
+            val maxTextW = (card.right - padX - textX).coerceAtLeast(40f)
+            val lineText = if (w != null) "$tempStr  $descStr" else "$tempStr  $city"
+
+            var ts = min(card.height() * 0.36f, 28f).coerceAtLeast(15f)
+            headerPaint.textAlign = Paint.Align.LEFT
+            headerPaint.textSize = ts
+            val tw = headerPaint.measureText(lineText)
+            if (tw > maxTextW && tw > 0f) {
+                ts = max(ts * (maxTextW / tw), 13f)
+                headerPaint.textSize = ts
+            }
+            headerPaint.color = theme.text
+            val cy = card.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+            canvas.drawText(lineText, textX, cy, headerPaint)
+            return
         }
 
-        if (!isCompact) {
-            subPaint.textSize = max(16f, daySize * 0.65f)
-            subPaint.color = theme.sub
-            canvas.drawText("OBD: ${ObdManager.getStatusText(ctx)}", cx, area.bottom - 22f, subPaint)
+        val padX = card.width() * 0.075f
+        val padY = card.height() * 0.095f
+        val innerL = card.left + padX
+        val innerR = card.right - padX
+        val innerW = (innerR - innerL).coerceAtLeast(60f)
+
+        val hourly = w?.hourly?.take(4).orEmpty()
+        val showHourly = hourly.isNotEmpty() && card.height() >= 195f
+
+        val topZoneBottom = card.top + padY + (card.height() - padY * 2f) * (if (showHourly) 0.44f else 0.62f)
+        val topCenterY = (card.top + padY + topZoneBottom) / 2f
+
+        // Иконка погоды
+        val iconR = min((topZoneBottom - card.top - padY) * 0.34f, 30f).coerceAtLeast(16f)
+        val iconCx = innerL + iconR * 1.05f
+        drawWeatherIcon(canvas, iconCx, topCenterY, iconR, kind, theme.accent)
+
+        // Температура
+        val tempX = iconCx + iconR * 1.55f
+        var tempSize = min((topZoneBottom - card.top - padY) * 0.62f, 58f).coerceAtLeast(28f)
+        valPaint.textAlign = Paint.Align.LEFT
+        valPaint.textSize = tempSize
+        val tempW = valPaint.measureText(tempStr)
+        if (tempW > innerW * 0.38f && tempW > 0f) {
+            tempSize *= (innerW * 0.38f / tempW)
+            valPaint.textSize = tempSize
+        }
+        valPaint.color = theme.text
+        val tempBaseline = topCenterY - (valPaint.descent() + valPaint.ascent()) / 2f
+        canvas.drawText(tempStr, tempX, tempBaseline, valPaint)
+
+        // Описание и город справа от температуры
+        val metaX = tempX + valPaint.measureText(tempStr) + card.width() * 0.045f
+        val metaMaxW = (innerR - metaX).coerceAtLeast(40f)
+        var descSize = min(tempSize * 0.42f, 24f).coerceAtLeast(14f)
+        headerPaint.textAlign = Paint.Align.LEFT
+        headerPaint.textSize = descSize
+        val descW = headerPaint.measureText(descStr)
+        if (descW > metaMaxW && descW > 0f) {
+            descSize = max(descSize * (metaMaxW / descW), 13f)
+            headerPaint.textSize = descSize
+        }
+        headerPaint.color = theme.text
+        val descY = topCenterY - descSize * 0.18f
+        canvas.drawText(descStr, metaX, descY, headerPaint)
+
+        var citySize = (descSize * 0.84f).coerceAtLeast(13f)
+        unitPaint.textAlign = Paint.Align.LEFT
+        unitPaint.textSize = citySize
+        val cityW = unitPaint.measureText(city)
+        if (cityW > metaMaxW && cityW > 0f) {
+            citySize = max(citySize * (metaMaxW / cityW), 12f)
+            unitPaint.textSize = citySize
+        }
+        unitPaint.color = theme.sub
+        val cityY = topCenterY + citySize * 1.15f
+        canvas.drawText(city, metaX, cityY, unitPaint)
+
+        // Средняя строка с деталями погоды
+        val metricsY = if (showHourly) {
+            topZoneBottom + (card.height() - padY * 2f) * 0.12f
+        } else {
+            card.bottom - padY - 12f
+        }
+        if (w != null) {
+            val fSign = if (w.feelsLikeC > 0) "+" else ""
+            val feels = S.t(ctx, "Ощущается $fSign${w.feelsLikeC}°", "Feels $fSign${w.feelsLikeC}°")
+            val metricsStr = "$feels  •  ${w.windMs} ${S.unitMs(ctx)}  •  ${w.humidity}%"
+            var mSize = min(card.height() * 0.068f, 20f).coerceAtLeast(13f)
+            unitPaint.textAlign = Paint.Align.LEFT
+            unitPaint.textSize = mSize
+            val mw = unitPaint.measureText(metricsStr)
+            if (mw > innerW && mw > 0f) {
+                mSize = max(mSize * (innerW / mw), 11f)
+                unitPaint.textSize = mSize
+            }
+            unitPaint.color = theme.sub
+            canvas.drawText(metricsStr, innerL, metricsY, unitPaint)
+        }
+
+        // Почасовой прогноз снизу карточки
+        if (showHourly) {
+            val dividerY = metricsY + card.height() * 0.055f
+            borderPaint.color = theme.border
+            borderPaint.strokeWidth = 1.2f
+            canvas.drawLine(innerL, dividerY, innerR, dividerY, borderPaint)
+
+            val stripTop = dividerY + card.height() * 0.045f
+            val stripBottom = card.bottom - padY * 0.75f
+            val stripH = (stripBottom - stripTop).coerceAtLeast(36f)
+            val colW = innerW / hourly.size.toFloat()
+
+            val hLabelSize = min(stripH * 0.24f, 16f).coerceAtLeast(11f)
+            val hTempSize = min(stripH * 0.28f, 19f).coerceAtLeast(13f)
+            val hIconR = min(stripH * 0.16f, 11f).coerceAtLeast(7f)
+
+            hourly.forEachIndexed { idx, pt ->
+                val sx = innerL + colW * (idx + 0.5f)
+                unitPaint.textAlign = Paint.Align.CENTER
+                unitPaint.textSize = hLabelSize
+                unitPaint.color = theme.sub
+                canvas.drawText(pt.hourLabel, sx, stripTop + hLabelSize, unitPaint)
+
+                val iconCy = stripTop + stripH * 0.52f
+                drawWeatherIcon(canvas, sx, iconCy, hIconR, pt.kind, theme.text)
+
+                val pSign = if (pt.tempC > 0) "+" else ""
+                subPaint.textAlign = Paint.Align.CENTER
+                subPaint.letterSpacing = 0f
+                subPaint.textSize = hTempSize
+                subPaint.color = theme.text
+                canvas.drawText("$pSign${pt.tempC}°", sx, stripBottom - 2f, subPaint)
+            }
+            unitPaint.textAlign = Paint.Align.LEFT
         }
     }
 

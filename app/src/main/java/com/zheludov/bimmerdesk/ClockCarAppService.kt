@@ -64,17 +64,40 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
     @Volatile private var surfW = 0
     @Volatile private var surfH = 0
     @Volatile private var lastKnownPlaying: Boolean? = null
+    @Volatile private var lastShowPlayerControls: Boolean? = null
     private var setupLaunched = false
     private val visibleArea = Rect()
 
-    private val onRedraw: () -> Unit = { mainHandler.post { drawNow() } }
+    private fun computeShowPlayerControls(): Boolean {
+        val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
+        val visW = (if (hasVis) visibleArea.width() else surfW).toFloat()
+        val fullAspect = if (surfH > 0) visW / surfH.toFloat() else 1.7f
+        val hasRightCoolwalkCard = hasVis && (surfW - visibleArea.right) > surfW * 0.12f
+        val isShiftedRightTile = hasVis && visibleArea.left > surfW * 0.30f
+        val isSmallTile = fullAspect < 1.08f || visW < 520f || isShiftedRightTile
+        val isSplitCoolwalk = !isSmallTile && (hasRightCoolwalkCard || fullAspect < 1.62f)
+        return renderer.isPlayerVisible(isSmallTile, isSplitCoolwalk)
+    }
+
+    private fun syncActionStripIfNeeded() {
+        val playing = MediaManager.getState(carContext).isPlaying
+        val showControls = computeShowPlayerControls()
+        if (lastKnownPlaying != playing || lastShowPlayerControls != showControls) {
+            lastKnownPlaying = playing
+            lastShowPlayerControls = showControls
+            invalidate()
+        }
+    }
+
+    private val onRedraw: () -> Unit = {
+        mainHandler.post {
+            syncActionStripIfNeeded()
+            drawNow()
+        }
+    }
     private val onMediaChange: () -> Unit = {
         mainHandler.post {
-            val playing = MediaManager.getState(carContext).isPlaying
-            if (lastKnownPlaying != playing) {
-                lastKnownPlaying = playing
-                invalidate()
-            }
+            syncActionStripIfNeeded()
             drawNow()
         }
     }
@@ -104,6 +127,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                 MediaManager.refreshSessions(carContext)
                 mainHandler.removeCallbacks(ticker)
                 mainHandler.post(ticker)
+                syncActionStripIfNeeded()
                 drawNow()
                 if (!setupLaunched && !Prefs.isSetupCompleted(carContext)) {
                     setupLaunched = true
@@ -128,16 +152,9 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
 
     override fun onGetTemplate(): Template {
         val playing = MediaManager.getState(carContext).isPlaying
+        val showPlayerControls = computeShowPlayerControls()
         lastKnownPlaying = playing
-
-        val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
-        val visW = (if (hasVis) visibleArea.width() else surfW).toFloat()
-        val fullAspect = if (surfH > 0) visW / surfH.toFloat() else 1.7f
-        val hasRightCoolwalkCard = hasVis && (surfW - visibleArea.right) > surfW * 0.12f
-        val isShiftedRightTile = hasVis && visibleArea.left > surfW * 0.30f
-        val isSmallTile = fullAspect < 1.08f || visW < 520f || isShiftedRightTile
-        val isSplitCoolwalk = !isSmallTile && (hasRightCoolwalkCard || fullAspect < 1.62f)
-        val showPlayerControls = renderer.isPlayerVisible(isSmallTile, isSplitCoolwalk)
+        lastShowPlayerControls = showPlayerControls
 
         val stripBuilder = ActionStrip.Builder()
         if (showPlayerControls) {
@@ -181,11 +198,13 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             surfW = sc.width
             surfH = sc.height
         }
+        mainHandler.post { syncActionStripIfNeeded() }
         drawNow()
     }
 
     override fun onVisibleAreaChanged(area: Rect) {
         synchronized(drawLock) { visibleArea.set(area) }
+        mainHandler.post { syncActionStripIfNeeded() }
         drawNow()
     }
 
@@ -213,11 +232,10 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
     }
 }
 
-// === Первый запуск в Android Auto: просим завершить настройку на смартфоне и открываем мастер ===
+// === Первый запуск в Android Auto: просим завершить настройку на смартфоне ===
 
 class SetupOnPhoneScreen(carContext: CarContext) : Screen(carContext) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var launchedOnce = false
 
     private val onPrefsChanged: () -> Unit = {
         if (Prefs.isSetupCompleted(carContext)) {
@@ -231,11 +249,6 @@ class SetupOnPhoneScreen(carContext: CarContext) : Screen(carContext) {
             override fun onResume(owner: LifecycleOwner) {
                 if (Prefs.isSetupCompleted(carContext)) {
                     screenManager.popToRoot()
-                    return
-                }
-                if (!launchedOnce) {
-                    launchedOnce = true
-                    openWizardOnPhone()
                 }
             }
             override fun onDestroy(owner: LifecycleOwner) {
@@ -244,37 +257,15 @@ class SetupOnPhoneScreen(carContext: CarContext) : Screen(carContext) {
         })
     }
 
-    private fun openWizardOnPhone() {
-        try {
-            val intent = Intent(carContext, SetupWizardActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            carContext.startActivity(intent)
-        } catch (_: Exception) {}
-    }
-
     override fun onGetTemplate(): Template {
         val msg = S.t(
             carContext,
-            "Первоначальная настройка открыта на вашем смартфоне. Выберите язык, профиль автомобиля, адаптер OBD-II и датчики — после завершения дашборд откроется автоматически.",
-            "Initial setup has been opened on your smartphone. Choose your language, vehicle profile, OBD-II adapter, and sensors — the dashboard will open automatically once finished."
+            "Откройте BimmerDesk на телефоне для первоначальной настройки. После этого дашборд запустится сам.",
+            "Open BimmerDesk on your phone for initial setup. The dashboard will open automatically."
         )
         return MessageTemplate.Builder(msg)
-            .setTitle(S.t(carContext, "Проверьте экран смартфона", "Check Your Phone Screen"))
+            .setTitle(S.t(carContext, "Настройка на смартфоне", "Setup on Phone"))
             .setHeaderAction(Action.APP_ICON)
-            .addAction(
-                Action.Builder()
-                    .setTitle(S.t(carContext, "Открыть на телефоне", "Open on Phone"))
-                    .setOnClickListener {
-                        openWizardOnPhone()
-                        CarToast.makeText(
-                            carContext,
-                            S.t(carContext, "Откройте BimmerDesk на смартфоне", "Open BimmerDesk on your phone"),
-                            CarToast.LENGTH_SHORT
-                        ).show()
-                    }
-                    .build()
-            )
             .addAction(
                 Action.Builder()
                     .setTitle(S.t(carContext, "Пропустить", "Skip"))

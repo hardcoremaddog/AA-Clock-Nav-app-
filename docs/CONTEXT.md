@@ -65,10 +65,10 @@ cd C:\BimmerDesk
    - `DashStyle` и `DashTheme` полностью разделены.
    - По итогам тестирования из стилей оставлены **только 2**: `STANDARD` («Стандартный») и `MINIMAL` («Минимализм»). Промежуточные стили (`CarPlay Glass`, `BMW Live Cockpit`, `Bento Grid`) удалены.
    - Выбор стиля добавлен в `MainActivity.kt`, `ClockCarAppService.kt` (AA) и `SetupWizardActivity.kt` (шаг 4 из 7).
-5. **Логика отображения без OBD и скрытия кнопок плеера:**
-   - Если OBD не подключён (и не демо) и музыки нет — рисуется чистый экран (только фон темы).
-   - Если OBD не подключён (и не демо), но музыка играет — рисуется плеер (на весь экран при `isPlayerFullscreenWithoutObd = true`, либо справа).
-   - Кнопки плеера (`DashboardActivity` и `ActionStrip` в AA) скрываются, если плеер не отображается (`!renderer.isPlayerVisible(...)`).
+5. **Режим ожидания без OBD и экран первичной настройки в AA:**
+   - Когда OBD не подключён (и не демо), вместо плеера рисуется стильный дашборд ожидания поверх текущего фона темы: крупные часы, M-полоска / акцент, день недели, дата и полупрозрачная карточка погоды (с почасовым прогнозом на широком и портретном экране).
+   - Кнопки плеера (`DashboardActivity` и `ActionStrip` в AA) автоматически скрываются без OBD (`isPlayerVisible(...) == false`), а `ActionStrip` в `ClockCarAppService.kt` реактивно обновляется через `invalidate()` при изменении видимости кнопок.
+   - В `SetupOnPhoneScreen` убрана неработающая (заблокированная Android 10+ BAL) кнопка «Открыть на телефоне», текст сокращён под 2 строки Coolwalk, оставлена кнопка «Пропустить».
 6. **Инфраструктура и ребрендинг (выполнено в `dev`):**
    - Исправлены ошибки сборки в `DashboardActivity.kt` (`onResume`) и `ClockCarAppService.kt` (`visW: Float`).
    - Добавлены Gradle Wrapper 8.7, `tools/deploy.ps1` (включая `-DownloadsOnly` для KingInstaller) и `AGENTS.md`.
@@ -85,9 +85,8 @@ cd C:\BimmerDesk
 - **Проблема:** в демо-режиме, когда нет активного реального плеера (`activeController == null`), кнопки `⏮ / ⏯ / ⏭` ничего не делают.
 - **Задача:** в `MediaManager.kt` реализовать переключение паузы/воспроизведения и перелистывание нескольких демо-треков при отсутствии реальной `MediaSession`. Как только появляется реальный трек (при включённом доступе к уведомлениям), управление и отображение должны мгновенно переключаться на него.
 
-### [ ] Приоритет 3 — Реактивность `ActionStrip` в Android Auto
-- В `ClockCarAppService.kt` отслеживать изменение флага `showPlayerControls` (в `onMediaChange` / `onRedraw` / `onVisibleAreaChanged`) и вызывать `invalidate()` при его смене, чтобы Android Auto динамически добавлял/убирал кнопки плеера из `ActionStrip`.
+### [x] Приоритет 3 — Реактивность `ActionStrip` в Android Auto
+- Выполнено: `DashScreen` отслеживает изменение `showPlayerControls` в `onRedraw` / `onMediaChange` / `onVisibleAreaChanged` / `onSurfaceAvailable` и вызывает `invalidate()`.
 
-### [ ] Приоритет 4 — Полировка и тест режима «без OBD»
-- Проверить отображение плеера без OBD (на весь экран и справа) для обоих стилей (`STANDARD` и `MINIMAL`) на смартфоне и в Android Auto.
-- При необходимости вывести переключатель `isPlayerFullscreenWithoutObd` в интерфейс настроек (`MainActivity.kt` и `ExtraSettingsScreen` в AA).
+### [ ] Приоритет 4 — Полировка дашборда ожидания «без OBD»
+- Проверить визуально на реальном ГУ BMW и смартфоне новый экран ожидания (часы, день недели, дата, погода) во всех темах (`TRICOLOR`, `STRICT_BW`, `AMBER`, `SPORT_BLUE`) и в Coolwalk split/compact.

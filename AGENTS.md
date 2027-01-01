@@ -9,6 +9,9 @@
 - Never commit signing keys (`*.keystore`, `*.jks`) or passwords.
 - Talk to the maintainer in Russian.
 - Read `docs/CONTEXT.md` for architecture overview, completed milestones, and the current prioritized backlog.
+- **Trigger words from maintainer**:
+  - Message ending with **`ххх`** (or `xxx`) → discussion/analysis mode ONLY: share thoughts, options, and plan, make **no** file edits or commits, and wait for confirmation.
+  - Message ending with **`го`** (or standalone `Го` / `го`) → implement immediately, verify `./gradlew --no-daemon assembleDebug`, commit, and push to `origin/dev`.
 
 ## Local copy & sync (`C:\BimmerDesk`) — MANDATORY REMINDER
 - The maintainer keeps a local working copy on Windows at `C:\BimmerDesk` so they can build with their local `debug.keystore` and push the APK to the phone over ADB.
