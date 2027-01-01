@@ -90,6 +90,14 @@ class DashRenderer(private val ctx: Context) {
         return cachedGlowFilter!!
     }
 
+    internal fun isPlayerVisible(isSmallTile: Boolean = false, isSplitCoolwalk: Boolean = false): Boolean {
+        val obdActive = ObdManager.isActiveOrDemo(ctx)
+        val ms = MediaManager.getState(ctx)
+        val hasMedia = ms.hasActiveSession || (Prefs.isDemoMode(ctx) && ms.title.isNotBlank())
+        if (!obdActive) return hasMedia
+        return Prefs.isShowPlayer(ctx) && !isSmallTile && !isSplitCoolwalk
+    }
+
     fun draw(canvas: Canvas, width: Int, height: Int, visibleArea: Rect, isPhone: Boolean = false) {
         val theme = Prefs.getTheme(ctx)
         drawCachedBackdrop(canvas, width, height, theme)
@@ -106,8 +114,23 @@ class DashRenderer(private val ctx: Context) {
 
         ObdManager.compactScreenActive = isSmallTile
 
-        if (!ObdManager.isActiveOrDemo(ctx)) {
-            drawClockOnly(canvas, area, theme, isSmallTile)
+        val obdActive = ObdManager.isActiveOrDemo(ctx)
+        val ms = MediaManager.getState(ctx)
+        val hasMedia = ms.hasActiveSession || (Prefs.isDemoMode(ctx) && ms.title.isNotBlank())
+
+        if (!obdActive) {
+            if (!hasMedia) {
+                // Чистый экран: без OBD и без музыки
+                return
+            }
+            val pad = min(area.width(), height.toFloat()) * 0.026f
+            val playerRect = if (Prefs.isPlayerFullscreenWithoutObd(ctx)) {
+                RectF(area.left + pad, area.top + pad, area.right - pad, area.bottom - pad)
+            } else {
+                val w = min(area.width() * 0.38f, area.height() * 0.86f)
+                RectF(area.right - w - pad, area.top + pad, area.right - pad, area.bottom - pad)
+            }
+            drawPlayerCard(canvas, playerRect, theme, isPhone)
             return
         }
 

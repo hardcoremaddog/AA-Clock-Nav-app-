@@ -368,6 +368,9 @@ object Prefs {
     fun isShowPlayer(ctx: Context): Boolean = sp(ctx).getBoolean("show_player", true)
     fun setShowPlayer(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("show_player", v).apply(); notifyChanged() }
 
+    fun isPlayerFullscreenWithoutObd(ctx: Context): Boolean = sp(ctx).getBoolean("player_full_no_obd", true)
+    fun setPlayerFullscreenWithoutObd(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("player_full_no_obd", v).apply(); notifyChanged() }
+
     fun isAutoConnect(ctx: Context): Boolean = sp(ctx).getBoolean("auto_connect", true)
     fun setAutoConnect(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_connect", v).apply(); notifyChanged() }
 

@@ -130,25 +130,37 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         val playing = MediaManager.getState(carContext).isPlaying
         lastKnownPlaying = playing
 
-        val strip = ActionStrip.Builder()
-            .addAction(
-                Action.Builder()
-                    .setIcon(icon(R.drawable.ic_aa_prev))
-                    .setOnClickListener { MediaManager.previous() }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(icon(if (playing) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                    .setOnClickListener { MediaManager.playPause() }
-                    .build()
-            )
-            .addAction(
-                Action.Builder()
-                    .setIcon(icon(R.drawable.ic_aa_next))
-                    .setOnClickListener { MediaManager.next() }
-                    .build()
-            )
+        val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
+        val fullAspect = if (surfH > 0) (if (hasVis) visibleArea.width() else surfW.toFloat()) / surfH.toFloat() else 1.7f
+        val hasRightCoolwalkCard = hasVis && (surfW - visibleArea.right) > surfW * 0.12f
+        val isShiftedRightTile = hasVis && visibleArea.left > surfW * 0.30f
+        val isSmallTile = fullAspect < 1.08f || (if (hasVis) visibleArea.width() else surfW.toFloat()) < 520f || isShiftedRightTile
+        val isSplitCoolwalk = !isSmallTile && (hasRightCoolwalkCard || fullAspect < 1.62f)
+        val showPlayerControls = renderer.isPlayerVisible(isSmallTile, isSplitCoolwalk)
+
+        val stripBuilder = ActionStrip.Builder()
+        if (showPlayerControls) {
+            stripBuilder
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_prev))
+                        .setOnClickListener { MediaManager.previous() }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(if (playing) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
+                        .setOnClickListener { MediaManager.playPause() }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_next))
+                        .setOnClickListener { MediaManager.next() }
+                        .build()
+                )
+        }
+        val strip = stripBuilder
             .addAction(
                 Action.Builder()
                     .setIcon(icon(R.drawable.ic_aa_settings))

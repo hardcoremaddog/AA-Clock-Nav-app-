@@ -41,6 +41,7 @@ class DashboardActivity : Activity() {
     private val onRedraw: () -> Unit = {
         mainHandler.post {
             updatePlayIcon()
+            refreshPlayerControlsVisibility()
             dashView.invalidate()
         }
     }
@@ -170,6 +171,12 @@ class DashboardActivity : Activity() {
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
         mainHandler.removeCallbacks(ticker)
+    }
+
+    private fun refreshPlayerControlsVisibility() {
+        val dm = resources.displayMetrics
+        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
+    }
         mainHandler.post(ticker)
         dashView.invalidate()
     }
@@ -196,7 +203,8 @@ class DashboardActivity : Activity() {
     }
 
     private fun updateControlsForOrientation(isPortrait: Boolean) {
-        val vis = if (isPortrait) View.GONE else View.VISIBLE
+        val playerShown = renderer.isPlayerVisible()
+        val vis = if (isPortrait || !playerShown) View.GONE else View.VISIBLE
         if (prevBtn.visibility != vis) prevBtn.visibility = vis
         if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
         if (nextBtn.visibility != vis) nextBtn.visibility = vis
