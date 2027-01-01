@@ -552,9 +552,11 @@ class MainActivity : Activity() {
             val b = Button(this).apply {
                 text = S.styleTitle(this@MainActivity, st)
                 isAllCaps = false
-                textSize = 13f
+                textSize = 12f
+                maxLines = 1
+                setPadding(dp(4), dp(10), dp(4), dp(10))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(6)
+                    if (idx > 0) leftMargin = dp(4)
                 }
                 setOnClickListener { Prefs.setStyle(this@MainActivity, st); refreshAllUi() }
             }

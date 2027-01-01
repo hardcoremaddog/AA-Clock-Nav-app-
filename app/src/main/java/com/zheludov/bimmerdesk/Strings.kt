@@ -18,6 +18,7 @@ object S {
     fun styleTitle(ctx: Context, style: DashStyle): String = when (style) {
         DashStyle.STANDARD -> t(ctx, "Стандартный", "Standard")
         DashStyle.MINIMAL -> t(ctx, "Минимализм", "Minimalism")
+        DashStyle.CONTRAST -> t(ctx, "Контрастный", "Contrast")
     }
 
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {

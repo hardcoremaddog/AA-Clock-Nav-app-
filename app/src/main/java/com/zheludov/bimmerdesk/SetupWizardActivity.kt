@@ -486,6 +486,7 @@ class SetupWizardActivity : Activity() {
             val sub = when (st) {
                 DashStyle.STANDARD -> S.t(this, "Карточки, дуги и шкалы с засечкой пика", "Framed cards, arcs & peak gauge notch")
                 DashStyle.MINIMAL -> S.t(this, "Открытые неоновые кольца без рамок", "Frameless neon rings & clean layout")
+                DashStyle.CONTRAST -> S.t(this, "Чёткие шкалы в стиле BMW Sport без размытия — максимум резкости в AA", "Crisp BMW Sport-style dials without blur — maximum sharpness in AA")
             }
             addSelectCard(S.styleTitle(this, st), sub, st == curStyle) {
                 Prefs.setStyle(this, st)

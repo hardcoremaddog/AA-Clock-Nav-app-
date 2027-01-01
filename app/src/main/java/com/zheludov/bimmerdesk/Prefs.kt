@@ -81,7 +81,8 @@ enum class PhoneOrientation(val id: String) { AUTO("auto"), LANDSCAPE("landscape
 
 enum class DashStyle(val id: String) {
     STANDARD("standard"),
-    MINIMAL("minimal")
+    MINIMAL("minimal"),
+    CONTRAST("contrast")
 }
 
 enum class BackdropStyle { TRICOLOR, AMBER_GLOW, BLUE_GLOW, NONE }
@@ -192,6 +193,7 @@ object Prefs {
         val id = sp(ctx).getString("dash_style_v1", DashStyle.STANDARD.id) ?: DashStyle.STANDARD.id
         return when (id) {
             DashStyle.MINIMAL.id -> DashStyle.MINIMAL
+            DashStyle.CONTRAST.id -> DashStyle.CONTRAST
             else -> DashStyle.STANDARD
         }
     }
