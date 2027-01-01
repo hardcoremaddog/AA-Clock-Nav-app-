@@ -31,6 +31,7 @@ class SetupWizardActivity : Activity() {
     private val totalSteps = 7
     private var currentStep = 0
     private var pendingNotifCheck = false
+    private var isScanningSensors = false
 
     private lateinit var stepCounterTv: TextView
     private lateinit var progressRow: LinearLayout
@@ -413,17 +414,37 @@ class SetupWizardActivity : Activity() {
         }
 
         val scannedCnt = Prefs.getSupportedSensors(this).size
+        val scanSub = when {
+            isScanningSensors -> S.t(this, "Подключение к адаптеру и опрос ЭБУ...", "Connecting to adapter and querying ECUs...")
+            scannedCnt > 0 -> S.t(this, "Найдено датчиков: $scannedCnt (сохранено для Демо)", "Sensors detected: $scannedCnt (saved for Demo)")
+            else -> S.t(this, "Определит доступные PID и сохранит профиль для Демо", "Detects supported PIDs and saves Demo profile")
+        }
         addSelectCard(
-            S.t(this, "4. Сканировать датчики авто (опционально)", "4. Scan Vehicle Sensors (optional)"),
-            if (scannedCnt > 0) S.t(this, "Найдено датчиков: scannedCnt (дамп сохранён)", "Sensors detected: scannedCnt (dump saved)")
-            else S.t(this, "Определит доступные PID и сохранит профиль для Демо", "Detects supported PIDs and saves Demo profile"),
-            scannedCnt > 0
+            if (isScanningSensors) S.t(this, "4. Сканирую датчики авто...", "4. Scanning Vehicle Sensors...")
+            else S.t(this, "4. Сканировать датчики авто (опционально)", "4. Scan Vehicle Sensors (optional)"),
+            scanSub,
+            scannedCnt > 0 && !isScanningSensors
         ) {
-            Toast.makeText(this, S.t(this, "Сканирую датчики авто...", "Scanning vehicle sensors..."), Toast.LENGTH_SHORT).show()
-            ObdManager.runFullCarDump(this) { _ ->
+            if (isScanningSensors) return@addSelectCard
+            if (Prefs.getAdapterAddress(this).isBlank()) {
+                Toast.makeText(this, S.t(this, "Сначала выберите адаптер Bluetooth (пункт 2)", "Select a Bluetooth adapter first (step 2)"), Toast.LENGTH_LONG).show()
+                return@addSelectCard
+            }
+            isScanningSensors = true
+            renderStep()
+            ObdManager.scanVehicleSensors(this) { result ->
                 runOnUiThread {
-                    val c = Prefs.getSupportedSensors(this).size
-                    Toast.makeText(this, S.t(this, "Готово! Найдено датчиков: c", "Done! Sensors found: c"), Toast.LENGTH_LONG).show()
+                    isScanningSensors = false
+                    val msg = if (result.error != null) {
+                        result.error
+                    } else {
+                        S.t(
+                            this,
+                            "Готово! Найдено датчиков: ${result.foundIds.size} (сохранено для Демо)",
+                            "Done! Sensors found: ${result.foundIds.size} (saved for Demo)"
+                        )
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     renderStep()
                 }
             }
@@ -806,11 +827,18 @@ class SetupWizardActivity : Activity() {
     }
 
     private fun pickSensorDialog(isTop: Boolean, slotIdx: Int) {
+        val supported = Prefs.getSupportedSensors(this)
         val allIds = mutableListOf<String>()
         val allLabels = mutableListOf<String>()
-        SensorType.values().forEach {
+        val orderedTypes = if (supported.isNotEmpty()) {
+            SensorType.values().sortedByDescending { supported.contains(it.id) }
+        } else {
+            SensorType.values().toList()
+        }
+        orderedTypes.forEach {
             allIds.add(it.id)
-            allLabels.add(S.sensorFull(this, it))
+            val prefix = if (supported.contains(it.id)) "✓ " else ""
+            allLabels.add("$prefix${S.sensorFull(this, it)}")
         }
         Prefs.getCustomSensors(this).forEach {
             allIds.add(it.id)

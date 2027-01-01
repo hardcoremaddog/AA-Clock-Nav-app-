@@ -25,9 +25,37 @@ import kotlin.math.sin
 object ObdManager {
     enum class State { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
 
+    data class ScanResult(
+        val foundIds: Set<String>,
+        val log: String,
+        val error: String? = null
+    )
+
     private data class UdsProbeTask(
         val items: List<Pair<String, String>>,
         val onDone: (String) -> Unit
+    )
+
+    private val OBD_PID_TO_SENSOR = mapOf(
+        0x04 to SensorType.LOAD.id,
+        0x05 to SensorType.COOLANT.id,
+        0x0B to SensorType.BOOST.id,
+        0x0C to SensorType.RPM.id,
+        0x0D to SensorType.SPEED.id,
+        0x0E to SensorType.TIMING.id,
+        0x0F to SensorType.INTAKE.id,
+        0x10 to SensorType.MAF.id,
+        0x11 to SensorType.THROTTLE.id,
+        0x23 to SensorType.FUEL_RAIL.id,
+        0x2F to SensorType.FUEL_REM.id,
+        0x33 to SensorType.BARO.id,
+        0x34 to SensorType.AFR.id,
+        0x3C to SensorType.CATALYST.id,
+        0x42 to SensorType.VOLTAGE.id,
+        0x44 to SensorType.AFR.id,
+        0x46 to SensorType.AMBIENT.id,
+        0x5C to SensorType.OIL.id,
+        0x62 to SensorType.TORQUE_PCT.id
     )
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -221,34 +249,46 @@ object ObdManager {
             var t = 0.0
             while (demoRunning) {
                 t += 0.24
+                val supported = Prefs.getSupportedSensors(appCtx)
+                val filterActive = supported.isNotEmpty()
+                fun setDemo(id: String, value: Double) {
+                    if (!filterActive || supported.contains(id)) {
+                        values[id] = value
+                    } else {
+                        values.remove(id)
+                    }
+                }
+
                 val boost = 0.65 + sin(t) * 0.72
-                updatePeakBoost(boost)
+                if (!filterActive || supported.contains(SensorType.BOOST.id)) {
+                    updatePeakBoost(boost)
+                }
                 isInstantFuelLph = false
                 // Показываем в демо все 3 температурные зоны: ОЖ ~91 (амбер), Масло ~108..114 (амбер->красный), АКПП ~54 (синий)
-                values[SensorType.COOLANT.id] = 91.0 + sin(t * 0.22) * 3.0
-                values[SensorType.OIL.id] = 109.0 + sin(t * 0.20) * 6.0
-                values[SensorType.ATF.id] = 54.0 + sin(t * 0.16) * 10.0
-                values[SensorType.CABIN.id] = 21.0
-                values[SensorType.INTAKE.id] = 20.0 + sin(t * 0.35) * 2.0
-                values[SensorType.AMBIENT.id] = 1.0
-                values[SensorType.CATALYST.id] = 540.0 + sin(t * 0.3) * 45.0
-                values[SensorType.FUEL_FREE.id] = 16.0
-                values[SensorType.FUEL_REM.id] = 44.0
-                values[SensorType.FUEL_INST.id] = 8.4 + sin(t * 0.7) * 3.2
-                values[SensorType.FUEL_TRIP.id] = 9.8
-                values[SensorType.FUEL_AVG.id] = 10.6
-                values[SensorType.BOOST.id] = boost
-                values[SensorType.LOAD.id] = 44.0 + sin(t * 0.8) * 26.0
-                values[SensorType.TORQUE_PCT.id] = 48.0 + sin(t * 0.8) * 28.0
-                values[SensorType.VOLTAGE.id] = 14.3
-                values[SensorType.RPM.id] = 2600.0 + sin(t * 0.9) * 1200.0
-                values[SensorType.SPEED.id] = 86.0 + sin(t * 0.4) * 18.0
-                values[SensorType.THROTTLE.id] = 35.0 + sin(t * 0.7) * 18.0
-                values[SensorType.TIMING.id] = 14.5 + sin(t * 0.6) * 6.0
-                values[SensorType.FUEL_RAIL.id] = 175.0 + sin(t * 0.8) * 75.0
-                values[SensorType.AFR.id] = 13.6 - sin(t * 0.8) * 1.1
-                values[SensorType.MAF.id] = 52.0 + sin(t * 0.9) * 28.0
-                values[SensorType.BARO.id] = 101.0
+                setDemo(SensorType.COOLANT.id, 91.0 + sin(t * 0.22) * 3.0)
+                setDemo(SensorType.OIL.id, 109.0 + sin(t * 0.20) * 6.0)
+                setDemo(SensorType.ATF.id, 54.0 + sin(t * 0.16) * 10.0)
+                setDemo(SensorType.CABIN.id, 21.0)
+                setDemo(SensorType.INTAKE.id, 20.0 + sin(t * 0.35) * 2.0)
+                setDemo(SensorType.AMBIENT.id, 1.0)
+                setDemo(SensorType.CATALYST.id, 540.0 + sin(t * 0.3) * 45.0)
+                setDemo(SensorType.FUEL_FREE.id, 16.0)
+                setDemo(SensorType.FUEL_REM.id, 44.0)
+                setDemo(SensorType.FUEL_INST.id, 8.4 + sin(t * 0.7) * 3.2)
+                setDemo(SensorType.FUEL_TRIP.id, 9.8)
+                setDemo(SensorType.FUEL_AVG.id, 10.6)
+                setDemo(SensorType.BOOST.id, boost)
+                setDemo(SensorType.LOAD.id, 44.0 + sin(t * 0.8) * 26.0)
+                setDemo(SensorType.TORQUE_PCT.id, 48.0 + sin(t * 0.8) * 28.0)
+                setDemo(SensorType.VOLTAGE.id, 14.3)
+                setDemo(SensorType.RPM.id, 2600.0 + sin(t * 0.9) * 1200.0)
+                setDemo(SensorType.SPEED.id, 86.0 + sin(t * 0.4) * 18.0)
+                setDemo(SensorType.THROTTLE.id, 35.0 + sin(t * 0.7) * 18.0)
+                setDemo(SensorType.TIMING.id, 14.5 + sin(t * 0.6) * 6.0)
+                setDemo(SensorType.FUEL_RAIL.id, 175.0 + sin(t * 0.8) * 75.0)
+                setDemo(SensorType.AFR.id, 13.6 - sin(t * 0.8) * 1.1)
+                setDemo(SensorType.MAF.id, 52.0 + sin(t * 0.9) * 28.0)
+                setDemo(SensorType.BARO.id, 101.0)
 
                 Prefs.getCustomSensors(appCtx).forEach { cs ->
                     val mid = (cs.minVal + cs.maxVal) / 2.0
@@ -271,36 +311,62 @@ object ObdManager {
     }
 
     @SuppressLint("MissingPermission")
-    fun runFullCarDump(ctx: Context, onDone: (String) -> Unit) {
+    fun scanVehicleSensors(ctx: Context, onDone: (ScanResult) -> Unit) {
         val appCtx = ctx.applicationContext
-        val dumpItems = listOf(
+        val atfPid = Prefs.getAtfPid(appCtx).uppercase().ifBlank { "22DA12" }
+        val cabinPid = Prefs.getCabinPid(appCtx).uppercase().ifBlank { "22D95C" }
+        val profile = Prefs.getCarProfile(appCtx)
+
+        val dumpItems = mutableListOf(
             "7DF" to "0100",
             "7DF" to "0120",
             "7DF" to "0140",
+            "7DF" to "0160",
             "7DF" to "0105",
             "7DF" to "015C",
             "7DF" to "010B",
             "7DF" to "010F",
             "7DF" to "0146",
-            "7E1" to "22F190",
-            "7E1" to "22DA12",
-            "7E1" to "221940",
-            "7E1" to "223003",
-            "7E1" to "22D111",
-            "7E1" to "224001",
-            "18" to "22F190",
-            "18" to "22DA12",
-            "12" to "22F190",
-            "78" to "22D95C",
-            "78" to "22D905",
-            "78" to "22D954",
-            "60" to "22D10D",
-            "60" to "22D115"
+            "7DF" to "012F",
+            "7DF" to "0142",
+            "7DF" to "0110",
+            "7DF" to "010C",
+            "7DF" to "010D",
+            "7DF" to "0133"
         )
-        runUdsBatchProbe(appCtx, dumpItems) { res ->
+        if (profile.supportsBmwUds) {
+            val atfCandidates = linkedSetOf(atfPid, "22DA12", "221940", "223003", "22D111", "224001")
+            atfCandidates.forEach { dumpItems.add("7E1" to it) }
+            dumpItems.add("18" to atfPid)
+            if (atfPid != "22DA12") dumpItems.add("18" to "22DA12")
+            val cabinCandidates = linkedSetOf(cabinPid, "22D95C", "22D905", "22D954")
+            cabinCandidates.forEach { dumpItems.add("78" to it) }
+            dumpItems.add("60" to "22D10D")
+            dumpItems.add("60" to "22D115")
+        }
+
+        runUdsBatchProbe(appCtx, dumpItems, forceLive = true) { res ->
+            if (res.startsWith("Error:") || res.startsWith("Ошибка:")) {
+                onDone(ScanResult(emptySet(), res, res))
+                return@runUdsBatchProbe
+            }
             saveCarDumpFromLog(appCtx, res)
-            detectAndSaveSupportedSensors(appCtx, res)
-            onDone(res)
+            val found = detectAndSaveSupportedSensors(appCtx, res)
+            val err = if (found.isEmpty()) {
+                S.t(
+                    appCtx,
+                    "Датчики не ответили — убедитесь, что зажигание включено",
+                    "No sensors responded — make sure ignition is ON"
+                )
+            } else null
+            onDone(ScanResult(found, res, err))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun runFullCarDump(ctx: Context, onDone: (String) -> Unit) {
+        scanVehicleSensors(ctx) { result ->
+            onDone(result.log)
         }
     }
 
@@ -311,74 +377,98 @@ object ObdManager {
             val rx = Regex("^\\[([^/]+)/([^\\]]+)]\\s*->\\s*(.*)$")
             logText.lines().forEach { line ->
                 val m = rx.find(line.trim()) ?: return@forEach
-                val key = "{m.groupValues[1].uppercase()}/{m.groupValues[2].uppercase()}"
+                val key = "${m.groupValues[1].uppercase()}/${m.groupValues[2].uppercase()}"
                 json.put(key, m.groupValues[3].trim())
             }
             file.writeText(json.toString(2))
         } catch (_: Exception) {}
     }
 
-        private fun detectAndSaveSupportedSensors(appCtx: Context, logText: String) {
+    private fun parseBitmaskResponse(pid: String, raw: String, outFound: MutableSet<String>): Boolean {
+        val clean = extractCleanHexPayload(raw)
+        val basePid = pid.substring(2, 4).toIntOrNull(16) ?: return false
+        val prefix = "41" + pid.substring(2, 4)
+        var combinedMask = 0L
+        var anyFound = false
+        var searchFrom = 0
+        while (searchFrom < clean.length) {
+            val idx = clean.indexOf(prefix, searchFrom)
+            if (idx < 0 || clean.length < idx + prefix.length + 8) break
+            val mask = clean.substring(idx + prefix.length, idx + prefix.length + 8).toLongOrNull(16)
+            if (mask != null) {
+                combinedMask = combinedMask or mask
+                anyFound = true
+            }
+            searchFrom = idx + prefix.length + 8
+        }
+        if (anyFound) {
+            for (bit in 0 until 32) {
+                if ((combinedMask and (1L shl (31 - bit))) != 0L) {
+                    val p = basePid + bit + 1
+                    OBD_PID_TO_SENSOR[p]?.let { outFound.add(it) }
+                }
+            }
+        }
+        return anyFound
+    }
+
+    private fun addDerivedSensors(found: MutableSet<String>) {
+        if (found.isNotEmpty()) {
+            // Любой ELM327 / vLinker поддерживает ATRV (напряжение бортсети)
+            found.add(SensorType.VOLTAGE.id)
+        }
+        if (found.contains(SensorType.FUEL_REM.id)) {
+            found.add(SensorType.FUEL_FREE.id)
+        }
+        if (found.contains(SensorType.MAF.id) || found.contains(SensorType.SPEED.id)) {
+            found.add(SensorType.FUEL_INST.id)
+            found.add(SensorType.FUEL_TRIP.id)
+            found.add(SensorType.FUEL_AVG.id)
+        }
+    }
+
+    private fun detectAndSaveSupportedSensors(appCtx: Context, logText: String): Set<String> {
+        val found = mutableSetOf<String>()
         try {
-            val found = mutableSetOf<String>()
             val rx = Regex("^\\[([^/]+)/([^\\]]+)]\\s*->\\s*(.*)$")
-            val pidMap = mapOf(
-                0x04 to SensorType.LOAD.id,
-                0x05 to SensorType.COOLANT.id,
-                0x0B to SensorType.BOOST.id,
-                0x0C to SensorType.RPM.id,
-                0x0D to SensorType.SPEED.id,
-                0x0E to SensorType.TIMING.id,
-                0x0F to SensorType.INTAKE.id,
-                0x10 to SensorType.MAF.id,
-                0x11 to SensorType.THROTTLE.id,
-                0x23 to SensorType.FUEL_RAIL.id,
-                0x2F to SensorType.FUEL_REM.id,
-                0x33 to SensorType.BARO.id,
-                0x3C to SensorType.CATALYST.id,
-                0x42 to SensorType.VOLTAGE.id,
-                0x44 to SensorType.AFR.id,
-                0x46 to SensorType.AMBIENT.id,
-                0x5C to SensorType.OIL.id,
-                0x62 to SensorType.TORQUE_PCT.id
-            )
             logText.lines().forEach { line ->
                 val m = rx.find(line.trim()) ?: return@forEach
                 val ecu = m.groupValues[1].uppercase()
                 val pid = m.groupValues[2].uppercase()
                 val raw = m.groupValues[3].uppercase()
-                if (raw.contains("NO DATA") || raw.contains("7F22") || raw.contains("ERROR") || raw.contains("TIMEOUT")) return@forEach
+                if (raw.contains("NO DATA") || raw.contains("7F22") || raw.contains("7F01") ||
+                    raw.contains("ERROR") || raw.contains("TIMEOUT") || raw.contains("UNABLE TO CONNECT") ||
+                    raw.contains("BUS INIT") || raw.contains("STOPPED")
+                ) return@forEach
 
-                if (ecu == "7DF" && (pid == "0100" || pid == "0120" || pid == "0140")) {
-                    val basePid = pid.substring(2, 4).toInt(16)
-                    val clean = extractCleanHexPayload(raw)
-                    val prefix = "41" + pid.substring(2, 4)
-                    val idx = clean.indexOf(prefix)
-                    if (idx >= 0 && clean.length >= idx + prefix.length + 8) {
-                        val mask = clean.substring(idx + prefix.length, idx + prefix.length + 8).toLongOrNull(16) ?: 0L
-                        for (bit in 0 until 32) {
-                            if ((mask and (1L shl (31 - bit))) != 0L) {
-                                val p = basePid + bit + 1
-                                pidMap[p]?.let { found.add(it) }
-                            }
+                if (ecu == "7DF" && pid.startsWith("01") && pid.length == 4) {
+                    if (pid == "0100" || pid == "0120" || pid == "0140" || pid == "0160") {
+                        parseBitmaskResponse(pid, raw, found)
+                    } else {
+                        val pidByte = pid.substring(2, 4).toIntOrNull(16)
+                        val clean = extractCleanHexPayload(raw)
+                        if (pidByte != null && clean.contains("41" + pid.substring(2, 4))) {
+                            OBD_PID_TO_SENSOR[pidByte]?.let { found.add(it) }
                         }
                     }
-                } else if ((ecu == "7E1" || ecu == "18") && raw.contains("62")) {
-                    found.add(SensorType.ATF.id)
-                } else if (ecu == "78" && raw.contains("62")) {
-                    found.add(SensorType.CABIN.id)
+                } else if ((ecu == "7E1" || ecu == "18") && pid != "22F190") {
+                    val expected = if (pid.startsWith("22")) "62" + pid.substring(2) else "62"
+                    if (extractCleanHexPayload(raw).contains(expected)) {
+                        found.add(SensorType.ATF.id)
+                    }
+                } else if (ecu == "78") {
+                    val expected = if (pid.startsWith("22")) "62" + pid.substring(2) else "62"
+                    if (extractCleanHexPayload(raw).contains(expected)) {
+                        found.add(SensorType.CABIN.id)
+                    }
                 }
             }
-            if (found.contains(SensorType.FUEL_REM.id)) found.add(SensorType.FUEL_FREE.id)
-            if (found.contains(SensorType.MAF.id) || found.contains(SensorType.SPEED.id)) {
-                found.add(SensorType.FUEL_INST.id)
-                found.add(SensorType.FUEL_TRIP.id)
-                found.add(SensorType.FUEL_AVG.id)
-            }
+            addDerivedSensors(found)
             if (found.isNotEmpty()) {
-                Prefs.setSupportedSensors(appCtx, found)
+                Prefs.setLastScannedCar(appCtx, Prefs.getAdapterName(appCtx), found)
             }
         } catch (_: Exception) {}
+        return found
     }
 
     private fun replayUdsFromDump(appCtx: Context, items: List<Pair<String, String>>): String {
@@ -394,13 +484,19 @@ object ObdManager {
                 "[$key] -> $ans"
             }
         } catch (e: Exception) {
-            "Ошибка чтения дампа: {e.message}"
+            "Ошибка чтения дампа: ${e.message}"
         }
     }
 
-    fun runUdsBatchProbe(ctx: Context, items: List<Pair<String, String>>, onDone: (String) -> Unit) {
+    @SuppressLint("MissingPermission")
+    fun runUdsBatchProbe(
+        ctx: Context,
+        items: List<Pair<String, String>>,
+        forceLive: Boolean = false,
+        onDone: (String) -> Unit
+    ) {
         val appCtx = ctx.applicationContext
-        if (Prefs.isDemoMode(appCtx) && state != State.CONNECTED) {
+        if (!forceLive && Prefs.isDemoMode(appCtx) && state != State.CONNECTED) {
             onDone(replayUdsFromDump(appCtx, items))
             return
         }
@@ -417,11 +513,22 @@ object ObdManager {
             onDone(S.t(appCtx, "Ошибка: нет прав Bluetooth", "Error: Bluetooth permission missing"))
             return
         }
+        val wasConnecting = running && state != State.CONNECTED
+        if (wasConnecting) {
+            // Освобождаем занятый RFCOMM-канал перед сканированием
+            disconnect()
+        }
         Thread {
+            if (wasConnecting) {
+                try { Thread.sleep(300) } catch (_: InterruptedException) {}
+            }
             var tmpSock: BluetoothSocket? = null
             try {
                 val mgr = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
                 val adapter = mgr.adapter ?: throw IllegalStateException("Bluetooth unavailable")
+                if (!adapter.isEnabled) {
+                    throw IllegalStateException(S.t(appCtx, "Bluetooth выключен", "Bluetooth is turned off"))
+                }
                 val dev = adapter.getRemoteDevice(addr)
                 tmpSock = dev.createRfcommSocketToServiceRecord(SPP_UUID)
                 tmpSock.connect()
@@ -445,12 +552,34 @@ object ObdManager {
         checkRunning: Boolean
     ): String {
         val sb = StringBuilder()
+        var obdModeActive = false
+        var firstObdCmd = true
         try {
             for ((ecuRaw, pidRaw) in items) {
-                val ecu = ecuRaw.uppercase().replace(Regex("[^0-9A-F]"), "").padStart(2, '0').takeLast(2)
+                val cleanHex = ecuRaw.uppercase().replace(Regex("[^0-9A-F]"), "")
+                val ecu = when {
+                    cleanHex.length >= 3 -> cleanHex.takeLast(3)
+                    cleanHex.length in 1..2 -> cleanHex.padStart(2, '0')
+                    else -> continue
+                }
                 val pid = pidRaw.uppercase().replace(Regex("[^0-9A-F]"), "")
-                if (ecu.length != 2 || pid.length < 4) continue
-                val ans = queryBmwUdsRaw(out, inp, ecu, pid, 1500, checkRunning)
+                if (pid.length < 4) continue
+
+                val ansRaw = if (ecu == "7DF") {
+                    if (!obdModeActive) {
+                        resetUdsAddressing(out, inp, checkRunning)
+                        obdModeActive = true
+                    }
+                    // Первый запрос после ATSP0 может искать протокол CAN 2-4 сек (SEARCHING...)
+                    val timeout = if (firstObdCmd) 4500L else 1500L
+                    firstObdCmd = false
+                    sendCmdRaw(out, inp, pid, timeout, checkRunning)
+                } else {
+                    obdModeActive = false
+                    queryBmwUdsRaw(out, inp, ecu, pid, 1600, checkRunning)
+                }
+
+                val ans = ansRaw
                     ?.replace("\r", " ")?.replace("\n", " ")?.replace(">", "")?.trim()
                     ?: "timeout"
                 sb.append("[$ecu/$pid] -> $ans\n")
@@ -498,6 +627,9 @@ object ObdManager {
 
                     initElm(out, inp)
                     updateState(State.CONNECTED)
+
+                    autoDiscoverSupportedOnConnect(appCtx, out, inp)
+                    val observedSupported = Prefs.getSupportedSensors(appCtx).toMutableSet()
 
                     sendCmd(out, inp, "0133", 1200)?.let { resp ->
                         parseHex(resp, "41", "33")?.let { h ->
@@ -713,6 +845,18 @@ object ObdManager {
                             updateFuelConsumption(appCtx)
                         }
 
+                        var newDiscovered: MutableSet<String>? = null
+                        for (id in values.keys) {
+                            if (SensorType.byId(id) != null && !observedSupported.contains(id)) {
+                                observedSupported.add(id)
+                                if (newDiscovered == null) newDiscovered = mutableSetOf()
+                                newDiscovered.add(id)
+                            }
+                        }
+                        if (newDiscovered != null) {
+                            Prefs.mergeSupportedSensors(appCtx, newDiscovered)
+                        }
+
                         notifyData()
                         Thread.sleep(if (hasFast) 200 else 600)
                     }
@@ -730,6 +874,30 @@ object ObdManager {
             closeSocket()
             if (state != State.ERROR) updateState(State.DISCONNECTED)
         }.apply { isDaemon = true; start() }
+    }
+
+    private fun autoDiscoverSupportedOnConnect(appCtx: Context, out: OutputStream, inp: InputStream) {
+        try {
+            val found = mutableSetOf<String>()
+            val maskPids = listOf("0100" to 4000L, "0120" to 1200L, "0140" to 1200L, "0160" to 1200L)
+            for ((pid, timeout) in maskPids) {
+                if (!running) return
+                val raw = sendCmd(out, inp, pid, timeout) ?: continue
+                if (raw.contains("NO DATA", true) || raw.contains("ERROR", true)) continue
+                parseBitmaskResponse(pid, raw, found)
+            }
+            addDerivedSensors(found)
+            if (found.isNotEmpty()) {
+                val adapterName = Prefs.getAdapterName(appCtx)
+                val prevAdapter = Prefs.getLastScannedAdapter(appCtx)
+                if (prevAdapter.isNotBlank() && prevAdapter != adapterName) {
+                    Prefs.setLastScannedCar(appCtx, adapterName, found)
+                } else {
+                    val merged = Prefs.getSupportedSensors(appCtx) + found
+                    Prefs.setLastScannedCar(appCtx, adapterName, merged)
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun updateFuelConsumption(ctx: Context) {

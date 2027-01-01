@@ -390,6 +390,36 @@ object Prefs {
         notifyChanged()
     }
 
+    fun mergeSupportedSensors(ctx: Context, newIds: Set<String>) {
+        if (newIds.isEmpty()) return
+        val cur = getSupportedSensors(ctx)
+        val merged = cur + newIds
+        if (merged.size != cur.size) {
+            setSupportedSensors(ctx, merged)
+        }
+    }
+
+    fun getLastScannedAdapter(ctx: Context): String =
+        sp(ctx).getString("last_car_adapter", "") ?: ""
+
+    fun setLastScannedCar(ctx: Context, adapterName: String, ids: Set<String>) {
+        sp(ctx).edit()
+            .putString("supported_sensors", ids.joinToString(","))
+            .putString("last_car_adapter", adapterName.trim())
+            .putLong("last_car_scan_ts", System.currentTimeMillis())
+            .apply()
+        notifyChanged()
+    }
+
+    fun clearLastCarProfile(ctx: Context) {
+        sp(ctx).edit()
+            .remove("supported_sensors")
+            .remove("last_car_adapter")
+            .remove("last_car_scan_ts")
+            .apply()
+        notifyChanged()
+    }
+
     // Ориентация дашборда на смартфоне
     fun getPhoneOrientation(ctx: Context): PhoneOrientation {
         val id = sp(ctx).getString("phone_orient", PhoneOrientation.AUTO.id) ?: PhoneOrientation.AUTO.id

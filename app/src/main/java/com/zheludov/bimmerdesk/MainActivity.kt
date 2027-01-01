@@ -33,6 +33,9 @@ class MainActivity : Activity() {
     private lateinit var mediaRow: StatusItemUi
     private lateinit var profileRow: StatusItemUi
     private lateinit var obdConnectBtn: Button
+    private lateinit var scanSensorsBtn: Button
+    private lateinit var demoProfileTv: TextView
+    private lateinit var resetCarProfileBtn: Button
 
     private lateinit var weatherRowTv: TextView
     private lateinit var fuelSummaryTv: TextView
@@ -68,6 +71,7 @@ class MainActivity : Activity() {
 
     private val weatherListener: () -> Unit = { runOnUiThread { updateWeatherUi() } }
     private var pendingNotifCheck = false
+    private var isScanningSensors = false
     private val obdStateListener: () -> Unit = { runOnUiThread { if (::obdConnectBtn.isInitialized) refreshAllUi() } }
 
     private fun isAutoLaunchDash(): Boolean =
@@ -358,6 +362,34 @@ class MainActivity : Activity() {
         }
         connCard.addView(obdConnectBtn)
 
+        scanSensorsBtn = secondaryBtn("") {
+            if (isScanningSensors) return@secondaryBtn
+            if (Prefs.getAdapterAddress(this).isBlank()) {
+                pickAdapter()
+                return@secondaryBtn
+            }
+            isScanningSensors = true
+            refreshAllUi()
+            ObdManager.scanVehicleSensors(this) { result ->
+                runOnUiThread {
+                    isScanningSensors = false
+                    if (::udsLogTv.isInitialized) udsLogTv.text = result.log
+                    val msg = if (result.error != null) {
+                        result.error
+                    } else {
+                        S.t(
+                            this,
+                            "Найдено датчиков: ${result.foundIds.size} (сохранено для Демо)",
+                            "Sensors found: ${result.foundIds.size} (saved for Demo)"
+                        )
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    refreshAllUi()
+                }
+            }
+        }
+        connCard.addView(scanSensorsBtn)
+
         connCard.addView(secondaryBtn(S.t(this, "Мастер быстрой настройки (7 шагов)", "Quick Setup Wizard (7 Steps)")) {
             startActivity(Intent(this, SetupWizardActivity::class.java))
         })
@@ -646,7 +678,22 @@ class MainActivity : Activity() {
         envCard.addView(switchRow(S.t(this, "Демонстрационный режим (без адаптера)", "Demo Mode (No Adapter Needed)"), Prefs.isDemoMode(this)) {
             Prefs.setDemoMode(this, it)
             ObdManager.syncDemoState(this)
+            refreshAllUi()
         })
+
+        demoProfileTv = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        envCard.addView(demoProfileTv)
+
+        resetCarProfileBtn = secondaryBtn(S.t(this, "Сбросить профиль датчиков последнего авто", "Reset Last Car Sensor Profile")) {
+            Prefs.clearLastCarProfile(this)
+            Toast.makeText(this, S.t(this, "Профиль авто сброшен — Демо покажет все датчики", "Car profile cleared — Demo will show all sensors"), Toast.LENGTH_SHORT).show()
+            refreshAllUi()
+        }
+        envCard.addView(resetCarProfileBtn)
 
         // === Скрываемая инженерная диагностика (UDS) ===
         val toggleEngBtn = secondaryBtn(S.t(this, "Инженерная диагностика (UDS / Raw) ▾", "Engineering Diagnostics (UDS / Raw) ▾")) {
@@ -810,6 +857,35 @@ class MainActivity : Activity() {
             }
         }
 
+        val scannedIds = Prefs.getSupportedSensors(this)
+        val scannedCnt = scannedIds.size
+        val lastAdapter = Prefs.getLastScannedAdapter(this).ifBlank { Prefs.getAdapterName(this) }
+        scanSensorsBtn.isEnabled = !isScanningSensors
+        scanSensorsBtn.text = when {
+            isScanningSensors -> S.t(this, "Сканирую датчики авто...", "Scanning Vehicle Sensors...")
+            scannedCnt > 0 -> S.t(this, "Проверить датчики авто (найдено: $scannedCnt)", "Scan Vehicle Sensors (found: $scannedCnt)")
+            else -> S.t(this, "Проверить датчики авто (OBD-II / UDS)", "Scan Vehicle Sensors (OBD-II / UDS)")
+        }
+
+        if (scannedCnt > 0) {
+            val adapterSuffix = if (lastAdapter.isNotBlank()) " ($lastAdapter)" else ""
+            demoProfileTv.text = S.t(
+                this,
+                "Демо-режим использует датчики последнего авто: $scannedCnt$adapterSuffix",
+                "Demo mode uses last connected car's sensors: $scannedCnt$adapterSuffix"
+            )
+            demoProfileTv.setTextColor(Color.parseColor("#38BDF8"))
+            resetCarProfileBtn.visibility = View.VISIBLE
+        } else {
+            demoProfileTv.text = S.t(
+                this,
+                "Авто ещё не сканировалось — Демо показывает все датчики",
+                "No car scanned yet — Demo simulates all sensors"
+            )
+            demoProfileTv.setTextColor(Color.parseColor("#94A3B8"))
+            resetCarProfileBtn.visibility = View.GONE
+        }
+
         fun styleToggle(btn: Button, active: Boolean) {
             btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
             btn.background = if (active) roundedBg("#1D4ED8", "#3B82F6", 12) else roundedBg("#0D111A", "#222B3E", 12)
@@ -908,11 +984,18 @@ class MainActivity : Activity() {
     }
 
     private fun pickSensorForSlot(isTop: Boolean, slotIdx: Int) {
+        val supported = Prefs.getSupportedSensors(this)
         val allIds = mutableListOf<String>()
         val allLabels = mutableListOf<String>()
-        SensorType.values().forEach {
+        val orderedTypes = if (supported.isNotEmpty()) {
+            SensorType.values().sortedByDescending { supported.contains(it.id) }
+        } else {
+            SensorType.values().toList()
+        }
+        orderedTypes.forEach {
             allIds.add(it.id)
-            allLabels.add(S.sensorFull(this, it))
+            val prefix = if (supported.contains(it.id)) "✓ " else ""
+            allLabels.add("$prefix${S.sensorFull(this, it)}")
         }
         Prefs.getCustomSensors(this).forEach {
             allIds.add(it.id)

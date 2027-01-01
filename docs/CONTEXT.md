@@ -73,6 +73,10 @@ cd C:\BimmerDesk
    - Исправлены ошибки сборки в `DashboardActivity.kt` (`onResume`) и `ClockCarAppService.kt` (`visW: Float`).
    - Добавлены Gradle Wrapper 8.7, `tools/deploy.ps1` (включая `-DownloadsOnly` для KingInstaller) и `AGENTS.md`.
    - Проект, пакет (`com.zheludov.bimmerdesk`), настройки (`bimmerdesk_prefs`) и GitHub-репозиторий переименованы в **BimmerDesk**.
+7. **Сканирование датчиков OBD-II / BMW UDS и Демо-профиль последнего авто (как в Car Scanner):**
+   - Исправлены баги в `ObdManager.kt` (`executeProbeItems` больше не режет 3-символьные адреса `7DF`/`7E1` до 2 символов, таймаут первого OBD-запроса увеличен до 4500 мс под `SEARCHING...`, объединение битовых масок `0100`/`0120`/`0140`/`0160` со всех ЭБУ, исправлены пропущенные `$` в `saveCarDumpFromLog` и `SetupWizardActivity.kt`, устранена гонка Bluetooth-сокетов).
+   - Добавлено авто-определение поддерживаемых датчиков при подключении к реальному авто и по ходу езды (включая BMW UDS `ATF` и `CABIN`).
+   - В Демо-режиме (`startDemo`) при наличии профиля последнего авто оживляются только датчики этого автомобиля (остальные честно показывают `--`); в выборе датчиков (`SetupWizardActivity` и `MainActivity`) найденные датчики поднимаются вверх с `✓`, а рядом с Демо показывается статус профиля с кнопкой сброса.
 
 ---
 
