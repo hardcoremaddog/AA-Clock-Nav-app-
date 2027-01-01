@@ -2,16 +2,16 @@
   <a href="README.md">English</a> | <strong>Русский</strong>
 </p>
 
-# BimmerDash
+# BimmerDesk
 
-[![Релиз](https://img.shields.io/badge/релиз-v1.1.0-00A8E8?style=flat-square)](https://github.com/hardcoremaddog/BimmerDash/releases)
+[![Релиз](https://img.shields.io/badge/релиз-v1.1.0-00A8E8?style=flat-square)](https://github.com/hardcoremaddog/BimmerDesk/releases)
 [![Лицензия: GPL v3](https://img.shields.io/badge/Лицензия-GPLv3-blue?style=flat-square)](LICENSE)
 [![Платформа](https://img.shields.io/badge/Android%20Auto%20%26%20Phone-API%2026%2B-3DDC84?style=flat-square)](#установка)
 
-**BimmerDash** — лёгкий открытый дашборд телеметрии OBD-II и UDS для **Android Auto** и **смартфонов**, созданный в первую очередь для автомобилей BMW (с поддержкой универсального протокола OBD-II для других марок).
+**BimmerDesk** — лёгкий открытый дашборд телеметрии OBD-II и UDS для **Android Auto** и **смартфонов**, созданный в первую очередь для автомобилей BMW (с поддержкой универсального протокола OBD-II для других марок).
 
 <p align="center">
-  <img src="docs/screenshots/in_car_cockpit.jpg" alt="BimmerDash на экране BMW" width="100%" />
+  <img src="docs/screenshots/in_car_cockpit.jpg" alt="BimmerDesk на экране BMW" width="100%" />
 </p>
 
 ---
@@ -20,7 +20,7 @@
 
 Если вы пользуетесь Android Auto каждый день на знакомых маршрутах, то наверняка замечали особенность системы: главный слот всегда занят приложением навигации. Навигатор постоянно рисует 3D-карту, не отпускает GPS, греет смартфон и заметно сажает батарею — даже когда маршрут вам не нужен.
 
-**BimmerDash** изначально разрабатывался «для себя» как лёгкое приложение-заглушка с тегом `androidx.car.app.category.NAVIGATION` в манифесте — чтобы легально занять слот навигатора в Android Auto вместо тяжёлых карт. Приложение не запрашивает GPS, кэширует фон в памяти и расходует минимум ресурсов процессора.
+**BimmerDesk** изначально разрабатывался «для себя» как лёгкое приложение-заглушка с тегом `androidx.car.app.category.NAVIGATION` в манифесте — чтобы легально занять слот навигатора в Android Auto вместо тяжёлых карт. Приложение не запрашивает GPS, кэширует фон в памяти и расходует минимум ресурсов процессора.
 
 Постепенно заглушка выросла в полноценную приборную панель: живые шкалы телеметрии по Bluetooth (OBD-II и BMW UDS), бесшовная карточка плеера с обложками, погода без GPS и автономный режим дашборда прямо на экране смартфона — сохранив лёгкость и бережное отношение к батарее.
 
@@ -77,32 +77,32 @@
 
 ### Зачем нужен KingInstaller для Android Auto
 
-Если вы планируете использовать **BimmerDash только на смартфоне**, достаточно обычной установки `.apk`.
+Если вы планируете использовать **BimmerDesk только на смартфоне**, достаточно обычной установки `.apk`.
 
-Для работы в **Android Auto** обычная установка не подходит: по умолчанию система показывает только приложения, установленные из Google Play (`com.android.vending`). Если просто открыть скачанный APK в проводнике, **BimmerDash установится на телефон, но не появится на экране автомобиля**. Чтобы приложение появилось в Android Auto, установите его через **KingInstaller** (через **Shizuku** без Root либо с **Root**).
+Для работы в **Android Auto** обычная установка не подходит: по умолчанию система показывает только приложения, установленные из Google Play (`com.android.vending`). Если просто открыть скачанный APK в проводнике, **BimmerDesk установится на телефон, но не появится на экране автомобиля**. Чтобы приложение появилось в Android Auto, установите его через **KingInstaller** (через **Shizuku** без Root либо с **Root**).
 
 ### Способ 1: KingInstaller + Shizuku (рекомендуется, без Root)
 
-1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDash/releases).
+1. Скачайте `BimmerDesk-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDesk/releases).
 2. Установите **[Shizuku](https://github.com/RikkaApps/Shizuku)** (или из Google Play) и запустите службу через *Отладку по Wi-Fi* в меню «Для разработчиков» Android.
 3. Скачайте и установите **KingInstaller** из его репозитория: [Репозиторий KingInstaller](https://github.com/fcaronte/KingInstaller).
-4. Откройте **KingInstaller**, выдайте доступ через **Shizuku**, выберите `BimmerDash-v1.1.0.apk` и нажмите **Install as King**.
+4. Откройте **KingInstaller**, выдайте доступ через **Shizuku**, выберите `BimmerDesk-v1.1.0.apk` и нажмите **Install as King**.
 5. *(При необходимости)* Включите **Неизвестные источники** в настройках разработчика Android Auto:
    * Настройки телефона → **Android Auto** → нажмите 10 раз на пункт **Версия** → меню (`⋮`) → **Для разработчиков** → отметьте **Неизвестные источники**.
 
 <p align="center">
-  <img src="docs/screenshots/install_kinginstaller.png" alt="Установка BimmerDash через KingInstaller" width="45%" />
+  <img src="docs/screenshots/install_kinginstaller.png" alt="Установка BimmerDesk через KingInstaller" width="45%" />
 </p>
 
 ### Способ 2: KingInstaller с Root-правами
 
-1. Скачайте `BimmerDash-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDash/releases).
+1. Скачайте `BimmerDesk-v1.1.0.apk` из раздела [Releases](https://github.com/hardcoremaddog/BimmerDesk/releases).
 2. Откройте **KingInstaller**, предоставьте Root-доступ, выберите APK и нажмите **Install as King**.
 
 ### Первоначальная настройка
 
 1. Сопрягите ваш Bluetooth OBD-II адаптер (например, `vLinker BM-Android`) в настройках Bluetooth смартфона.
-2. Откройте **BimmerDash** на смартфоне (либо запустите в Android Auto — система попросит посмотреть на телефон и откроет мастер автоматически).
+2. Откройте **BimmerDesk** на смартфоне (либо запустите в Android Auto — система попросит посмотреть на телефон и откроет мастер автоматически).
 3. Пройдите 7 шагов мастера: Язык → Профиль авто → Разрешения и адаптер (или Демо-режим) → Тема, сетка и ориентация → Шкала наддува и датчики → Город и бак → Запуск дашборда.
 
 ---
@@ -110,8 +110,8 @@
 ## Сборка из исходников
 
 ```bash
-git clone https://github.com/hardcoremaddog/BimmerDash.git
-cd BimmerDash
+git clone https://github.com/hardcoremaddog/BimmerDesk.git
+cd BimmerDesk
 ./gradlew assembleDebug
 ```
 
@@ -125,7 +125,7 @@ docker run --rm -t -v "$(pwd):/project" -w /project ghcr.io/cirruslabs/android-s
 
 ## Поддержать проект
 
-BimmerDash — полностью бесплатный проект с открытым исходным кодом. Если приложение оказалось полезным и вы хотите поблагодарить автора:
+BimmerDesk — полностью бесплатный проект с открытым исходным кодом. Если приложение оказалось полезным и вы хотите поблагодарить автора:
 
 * **Boosty (РФ и международные платежи):** [boosty.to/mddg](https://boosty.to/mddg)
 
@@ -133,7 +133,7 @@ BimmerDash — полностью бесплатный проект с откр�
 
 ## Правовая информация (Legal)
 
-BimmerDash является независимым open-source проектом и **не связан с BMW AG или Google LLC, не одобрен и не спонсируется ими**.
+BimmerDesk является независимым open-source проектом и **не связан с BMW AG или Google LLC, не одобрен и не спонсируется ими**.
 
 «BMW», «M» и сопутствующие обозначения являются зарегистрированными товарными знаками Bayerische Motoren Werke AG. «Android» и «Android Auto» являются товарными знаками Google LLC. Все прочие названия и товарные знаки принадлежат их правообладателям и упоминаются исключительно для указания совместимости.
 
@@ -143,10 +143,10 @@ BimmerDash является независимым open-source проектом 
 
 ## Лицензия (License)
 
-Copyright (C) 2026 авторы BimmerDash (каждый автор коммита указан в истории git).
+Copyright (C) 2026 авторы BimmerDesk (каждый автор коммита указан в истории git).
 
-BimmerDash — свободное программное обеспечение: вы можете распространять и/или изменять его на условиях **GNU General Public License**, опубликованной Фондом свободного программного обеспечения, **версии 3** либо (по вашему выбору) любой более поздней версии ([LICENSE](LICENSE)).
+BimmerDesk — свободное программное обеспечение: вы можете распространять и/или изменять его на условиях **GNU General Public License**, опубликованной Фондом свободного программного обеспечения, **версии 3** либо (по вашему выбору) любой более поздней версии ([LICENSE](LICENSE)).
 
 Программа распространяется в надежде, что она будет полезной, но **БЕЗ КАКИХ-ЛИБО ГАРАНТИЙ**, даже без подразумеваемых гарантий **КОММЕРЧЕСКОЙ ПРИГОДНОСТИ** или **ПРИГОДНОСТИ ДЛЯ КОНКРЕТНОЙ ЦЕЛИ**. Каждый исходный файл содержит идентификатор лицензии в первой строке (`SPDX-License-Identifier: GPL-3.0-or-later`).
 
-В соответствии с разделом 7(e) лицензии GPL, лицензия не предоставляет прав на товарный знак, название «BimmerDash» или графические материалы проекта: изменённые версии должны использовать собственное название и иконку.
+В соответствии с разделом 7(e) лицензии GPL, лицензия не предоставляет прав на товарный знак, название «BimmerDesk» или графические материалы проекта: изменённые версии должны использовать собственное название и иконку.

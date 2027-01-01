@@ -4,7 +4,7 @@
     Pull the latest code, build the debug APK and install it on a phone via ADB.
 
 .DESCRIPTION
-    Dev loop for BimmerDash on Windows:
+    Dev loop for BimmerDesk on Windows:
       1. git pull (optionally switching to -Branch)
       2. build app-debug.apk with .\gradlew.bat (local JDK 17+) or Docker
       3. adb install -r -i com.android.vending  (so Android Auto shows the app)
@@ -12,7 +12,7 @@
 
     Put your signing key at the repo root as debug.keystore (git-ignored).
     Without it the APK is signed with a different key and cannot be installed
-    over the existing BimmerDash build on the phone.
+    over the existing BimmerDesk build on the phone.
 
 .EXAMPLE
     .\tools\deploy.ps1
@@ -36,7 +36,7 @@ param(
     [switch]$PushToDownloads,   # also copy APK to /sdcard/Download/<DownloadName> via adb push
     [switch]$DownloadsOnly,     # copy APK to /sdcard/Download/<DownloadName> and skip adb install
     [switch]$NoInstall,         # skip adb install and launch
-    [string]$DownloadName = "BimmerDash-debug.apk"
+    [string]$DownloadName = "BimmerDesk-debug.apk"
 )
 
 if ($DownloadsOnly) {
@@ -45,7 +45,7 @@ if ($DownloadsOnly) {
 }
 
 $ErrorActionPreference = "Stop"
-$Package = "com.zheludov.bimmerdash"
+$Package = "com.zheludov.bimmerdesk"
 $DockerImage = "ghcr.io/cirruslabs/android-sdk:34"
 $Root = Split-Path -Parent $PSScriptRoot
 $Apk = Join-Path $Root "app\build\outputs\apk\debug\app-debug.apk"
@@ -94,7 +94,7 @@ if (-not $NoBuild) {
         try {
             Invoke-Native docker @("run", "--rm", "-t",
                 "-v", "${Root}:/project",
-                "-v", "bimmerdash-gradle:/root/.gradle",
+                "-v", "bimmerdesk-gradle:/root/.gradle",
                 "-w", "/project", $DockerImage,
                 "sh", "./gradlew", "assembleDebug", "--no-daemon")
         } finally {
@@ -172,7 +172,7 @@ if (-not $NoInstall) {
     & $adb @adbArgs shell pm list packages -i $Package | Out-Host
 
     if (-not $NoLaunch) {
-        Step "Launching BimmerDash"
+        Step "Launching BimmerDesk"
         & $adb @adbArgs shell monkey -p $Package -c android.intent.category.LAUNCHER 1 | Out-Null
     }
 }

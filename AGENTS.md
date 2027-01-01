@@ -1,4 +1,4 @@
-# BimmerDash — agent rules
+# BimmerDesk — agent rules
 
 ## Hard rules (maintainer's instructions)
 - **Active development branch is `dev`.** Commit and push regular work to `dev` (or feature branches targeting `dev`).
@@ -23,7 +23,7 @@
 
 ## Installing / pushing APK to the phone
 - The cloud agent VM cannot reach the phone. From `C:\BimmerDesk` on Windows, the maintainer runs `tools/deploy.ps1`:
-  - Pull `dev` → build with local `debug.keystore` → push APK to `/sdcard/Download/BimmerDash-debug.apk`:
+  - Pull `dev` → build with local `debug.keystore` → push APK to `/sdcard/Download/BimmerDesk-debug.apk`:
     `cd C:\BimmerDesk; .\tools\deploy.ps1 -Branch dev -DownloadsOnly`
   - Pull `dev` → build → install directly over ADB with Google Play installer tag (`-i com.android.vending` so Android Auto lists the app):
     `cd C:\BimmerDesk; .\tools\deploy.ps1 -Branch dev`

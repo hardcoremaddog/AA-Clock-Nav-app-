@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.content.Context
 import org.json.JSONArray
@@ -124,7 +124,7 @@ enum class DashTheme(
 }
 
 object Prefs {
-    private const val NAME = "bimmerdash_prefs"
+    private const val NAME = "bimmerdesk_prefs"
 
     private val defaultTop3 = listOf("coolant", "oil", "boost", "atf")
     private val defaultTop4 = listOf("coolant", "oil", "atf", "boost")

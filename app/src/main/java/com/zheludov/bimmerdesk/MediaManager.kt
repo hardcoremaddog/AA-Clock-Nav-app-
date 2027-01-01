@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.content.ComponentName
 import android.content.Context
@@ -237,7 +237,7 @@ object MediaManager {
             val demoPos = (SystemClock.elapsedRealtime() % demoDur)
             return MediaState(
                 title = "Night Drive",
-                artist = "BimmerDash",
+                artist = "BimmerDesk",
                 sourceName = "Demo Audio",
                 packageName = "",
                 art = null,

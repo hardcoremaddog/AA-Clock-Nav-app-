@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AAClock"
+rootProject.name = "BimmerDesk"
 include(":app")

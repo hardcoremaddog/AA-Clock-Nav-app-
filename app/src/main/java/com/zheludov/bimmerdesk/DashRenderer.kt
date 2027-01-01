@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -546,7 +546,7 @@ class DashRenderer(private val ctx: Context) {
                 null, Shader.TileMode.CLAMP
             )
         }
-        c.drawText("BIMMERDASH", wf * 0.5f, hf * 0.19f, brandPaint)
+        c.drawText("BIMMERDESK", wf * 0.5f, hf * 0.19f, brandPaint)
 
         val subCoverPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
