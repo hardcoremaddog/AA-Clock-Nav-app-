@@ -171,14 +171,13 @@ class DashboardActivity : Activity() {
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
         mainHandler.removeCallbacks(ticker)
+        mainHandler.post(ticker)
+        dashView.invalidate()
     }
 
     private fun refreshPlayerControlsVisibility() {
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
-    }
-        mainHandler.post(ticker)
-        dashView.invalidate()
     }
 
     override fun onPause() {

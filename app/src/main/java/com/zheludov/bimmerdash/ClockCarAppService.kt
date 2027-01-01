@@ -131,10 +131,11 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         lastKnownPlaying = playing
 
         val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
-        val fullAspect = if (surfH > 0) (if (hasVis) visibleArea.width() else surfW.toFloat()) / surfH.toFloat() else 1.7f
+        val visW = (if (hasVis) visibleArea.width() else surfW).toFloat()
+        val fullAspect = if (surfH > 0) visW / surfH.toFloat() else 1.7f
         val hasRightCoolwalkCard = hasVis && (surfW - visibleArea.right) > surfW * 0.12f
         val isShiftedRightTile = hasVis && visibleArea.left > surfW * 0.30f
-        val isSmallTile = fullAspect < 1.08f || (if (hasVis) visibleArea.width() else surfW.toFloat()) < 520f || isShiftedRightTile
+        val isSmallTile = fullAspect < 1.08f || visW < 520f || isShiftedRightTile
         val isSplitCoolwalk = !isSmallTile && (hasRightCoolwalkCard || fullAspect < 1.62f)
         val showPlayerControls = renderer.isPlayerVisible(isSmallTile, isSplitCoolwalk)
 
