@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.content.Intent
 import android.graphics.Rect
@@ -255,7 +255,7 @@ class SetupOnPhoneScreen(carContext: CarContext) : Screen(carContext) {
                         openWizardOnPhone()
                         CarToast.makeText(
                             carContext,
-                            S.t(carContext, "Откройте BimmerDash на смартфоне", "Open BimmerDash on your phone"),
+                            S.t(carContext, "Откройте BimmerDesk на смартфоне", "Open BimmerDesk on your phone"),
                             CarToast.LENGTH_SHORT
                         ).show()
                     }
@@ -946,7 +946,7 @@ class AdapterPickerScreen(carContext: CarContext) : Screen(carContext) {
             builder.addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Нет доступа к Bluetooth", "Bluetooth Permission Required"))
-                    .addText(S.t(carContext, "Откройте BimmerDash на смартфоне и выдайте права", "Open BimmerDash on your phone to grant access"))
+                    .addText(S.t(carContext, "Откройте BimmerDesk на смартфоне и выдайте права", "Open BimmerDesk on your phone to grant access"))
                     .build()
             )
         } else {

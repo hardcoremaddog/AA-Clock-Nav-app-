@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.app.Activity
 import android.content.Intent

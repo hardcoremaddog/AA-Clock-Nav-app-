@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.zheludov.bimmerdash"
+    namespace = "com.zheludov.bimmerdesk"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.zheludov.bimmerdash"
+        applicationId = "com.zheludov.bimmerdesk"
         minSdk = 26
         targetSdk = 34
         versionCode = 2

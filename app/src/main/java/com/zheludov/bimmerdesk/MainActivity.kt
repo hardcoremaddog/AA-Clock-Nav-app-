@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.Manifest
 import android.app.Activity
@@ -68,10 +68,10 @@ class MainActivity : Activity() {
     private val obdStateListener: () -> Unit = { runOnUiThread { if (::obdConnectBtn.isInitialized) refreshAllUi() } }
 
     private fun isAutoLaunchDash(): Boolean =
-        getSharedPreferences("bimmerdash_prefs", MODE_PRIVATE).getBoolean("auto_launch_phone_dash", false)
+        getSharedPreferences("bimmerdesk_prefs", MODE_PRIVATE).getBoolean("auto_launch_phone_dash", false)
 
     private fun setAutoLaunchDash(enabled: Boolean) {
-        getSharedPreferences("bimmerdash_prefs", MODE_PRIVATE)
+        getSharedPreferences("bimmerdesk_prefs", MODE_PRIVATE)
             .edit().putBoolean("auto_launch_phone_dash", enabled).apply()
     }
 
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
             ).apply { bottomMargin = dp(14) }
         }
         headerRow.addView(TextView(this).apply {
-            text = "BimmerDash"
+            text = "BimmerDesk"
             textSize = 24f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -676,8 +676,8 @@ class MainActivity : Activity() {
         container.addView(TextView(this).apply {
             text = S.t(
                 this@MainActivity,
-                "BimmerDash v1.1.0 • GPL-3.0\nНезависимый open-source проект, не связанный с BMW AG.",
-                "BimmerDash v1.1.0 • GPL-3.0\nIndependent open-source project, not affiliated with BMW AG."
+                "BimmerDesk v1.1.0 • GPL-3.0\nНезависимый open-source проект, не связанный с BMW AG.",
+                "BimmerDesk v1.1.0 • GPL-3.0\nIndependent open-source project, not affiliated with BMW AG."
             )
             textSize = 11f
             gravity = Gravity.CENTER
@@ -911,7 +911,7 @@ class MainActivity : Activity() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         } catch (_: Exception) {
-            Toast.makeText(this, S.t(this, "Откройте Настройки → Доступ к уведомлениям → BimmerDash", "Open Settings → Notification access → BimmerDash"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, S.t(this, "Откройте Настройки → Доступ к уведомлениям → BimmerDesk", "Open Settings → Notification access → BimmerDesk"), Toast.LENGTH_LONG).show()
         }
     }
 

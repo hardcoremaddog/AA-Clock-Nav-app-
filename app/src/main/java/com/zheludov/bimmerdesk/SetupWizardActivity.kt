@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package com.zheludov.bimmerdash
+package com.zheludov.bimmerdesk
 
 import android.Manifest
 import android.app.Activity
@@ -92,7 +92,7 @@ class SetupWizardActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         titleRow.addView(TextView(this).apply {
-            text = "BimmerDash"
+            text = "BimmerDesk"
             textSize = 20f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -321,7 +321,7 @@ class SetupWizardActivity : Activity() {
     // === Шаг 1: Язык ===
     private fun renderStepLanguage() {
         addHeader(
-            S.t(this, "Добро пожаловать в BimmerDash", "Welcome to BimmerDash"),
+            S.t(this, "Добро пожаловать в BimmerDesk", "Welcome to BimmerDesk"),
             S.t(
                 this,
                 "Настроим приборную панель за пару минут — она работает и в Android Auto, и прямо на экране смартфона. Выберите язык интерфейса:",
@@ -399,7 +399,7 @@ class SetupWizardActivity : Activity() {
         addSelectCard(
             S.t(this, "3. Доступ к медиа (уведомления)", "3. Media Access (Notifications)"),
             if (mediaOk) S.t(this, "Активен — обложки и управление плеером работают", "Active — album art & playback controls enabled")
-            else S.t(this, "Нажмите и включите тумблер для BimmerDash", "Tap and enable the toggle for BimmerDash"),
+            else S.t(this, "Нажмите и включите тумблер для BimmerDesk", "Tap and enable the toggle for BimmerDesk"),
             mediaOk
         ) {
             try {
