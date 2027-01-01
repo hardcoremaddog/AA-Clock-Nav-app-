@@ -1,0 +1,93 @@
+# BimmerDesk — Контекст проекта и бэклог
+
+## 1. Общая информация о проекте
+- **Приложение:** BimmerDesk (ранее BimmerDash) — автомобильная приборная панель (OBD-II + BMW UDS + медиаплеер + погода).
+- **Платформы:** Android-смартфон (портрет и альбом) + Android Auto (`CarAppService` / `NavigationTemplate` + `SurfaceCallback`).
+- **Репозиторий:** `https://github.com/hardcoremaddog/BimmerDesk`
+- **Локальный путь на Windows:** `C:\BimmerDesk`
+- **Пакет / `applicationId`:** `com.zheludov.bimmerdesk` (`app/src/main/java/com/zheludov/bimmerdesk/`)
+- **Активная ветка Git:** `dev` (в `main` — только релизы и только по явной команде мейнтейнера).
+- **Языки интерфейса:** RU / EN (переключаются в настройках, локализация в `Strings.kt`).
+
+---
+
+## 2. Сборка, деплой и особенности окружения
+
+### Сборка APK и отправка на телефон (Windows + Docker/JDK + ADB)
+Основной скрипт — `tools/deploy.ps1` (поддерживает локальный JDK 17+ и автоматический fallback на Docker `ghcr.io/cirruslabs/android-sdk:34` с `./gradlew assembleDebug`, динамически определяет устройство из `adb devices`, в том числе по беспроводному ADB / mDNS):
+```powershell
+cd C:\BimmerDesk
+.\tools\deploy.ps1 -Branch dev -DownloadsOnly
+```
+- Готовый файл: `C:\BimmerDesk\app\build\outputs\apk\debug\app-debug.apk`.
+- Подписывается локальным ключом `C:\BimmerDesk\debug.keystore` (git-ignored).
+- Для тестирования в Android Auto через **KingInstaller** APK копируется в `/sdcard/Download/BimmerDesk-debug.apk` (`-DownloadsOnly` или `-PushToDownloads`).
+- Прямая установка через ADB с тегом Google Play (`adb install -r -i com.android.vending`) доступна через `.\tools\deploy.ps1 -Branch dev`.
+
+### Сохранение настроек
+- `SharedPreferences` (`bimmerdesk_prefs`) сохраняются через **Android Auto Backup** — после переустановки адаптер (`vLinker BM-Android`) и слоты восстанавливаются автоматически.
+- **Доступ к уведомлениям (медиа)** Android при переустановке сбрасывает — его нужно включать вручную, иначе реальные треки не подхватываются.
+
+---
+
+## 3. Ключевые файлы архитектуры
+
+| Файл | Назначение |
+|---|---|
+| `Prefs.kt` | Хранение настроек (`bimmerdesk_prefs`). Разделены `DashTheme` (цвета) и `DashStyle` (геометрия: `STANDARD`, `MINIMAL`). `PhoneOrientation` (`AUTO`, `LANDSCAPE`, `PORTRAIT`), `isPlayerFullscreenWithoutObd`, масштаб шрифта, слоты датчиков. |
+| `DashRenderer.kt` | Основной Canvas-рендерер. Кэширование фона, стиль `STANDARD`, карточка плеера (`drawPlayerCard`, `drawNoMediaCard`, процедурная демо-обложка `getDemoCoverArt`), метод `isPlayerVisible(...)`. |
+| `DashStyleRenderer.kt` | Отдельный рендерер для стиля `MINIMAL` (полноэкранный и компактный/портретный режимы). |
+| `DashboardActivity.kt` | Экран дашборда на смартфоне, панель кнопок (`prevBtn`, `playPauseBtn`, `nextBtn`, настройки). |
+| `ClockCarAppService.kt` | Android Auto сервис (`DashScreen`, `ActionStrip`, экраны настроек `AppearanceScreen`, `StylePickerScreen` и т. д.). |
+| `MainActivity.kt` | Экран настроек на смартфоне (зелёные галочки статусов, ориентация, масштаб шрифта, раздельные кнопки стиля и темы). |
+| `SetupWizardActivity.kt` | Мастер первоначальной настройки (7 шагов). На 4-м шаге добавлен выбор стиля дизайна. |
+| `MediaManager.kt` | Работа с системными `MediaSession`, демо-трек `Night Drive — BimmerDesk`, заглушка `Нет медиа`. |
+| `ObdManager.kt` | Bluetooth SPP + ELM327 + BMW UDS, расчёт расхода, отслеживание `peakBoost`, демо-режим. |
+| `Strings.kt` | Локализация (`S.t`, `styleTitle`, `themeTitle`, названия датчиков и единиц). |
+
+---
+
+## 4. Что уже реализовано
+
+1. **Настройки и UI смартфона:**
+   - Статусы в `MainActivity.kt` переведены на зелёные галочки справа (`✓`).
+   - Порядок ориентации: `Авто -> Альбомная -> Портретная`, дефолт — `AUTO`.
+   - Кнопки управления плеером (`⏮ / ⏯ / ⏭`) скрываются в портретном режиме смартфона (остаётся шестерёнка).
+2. **Шрифты, портрет и пик наддува:**
+   - Масштаб шрифта на смартфоне работает и в портрете, и в альбоме (не затрагивая Android Auto).
+   - Увеличены часы и погода в портретном режиме.
+   - В портретной плитке «Наддув» добавлен полупрозрачный `Пик +X.XX`.
+3. **Медиаплеер:**
+   - Обложка тянется на всю карточку плеера (edge-to-edge) с градиентным затемнением снизу под текст и прогресс-бар.
+   - В демо-режиме — трек `Night Drive — BimmerDesk` с процедурной ночной обложкой (BMW Angel Eyes + M-трейлы).
+   - Без активной музыки (вне демо) — заглушка `Нет медиа` / `No Media` с винилом и нотой без пустого прогресс-бара.
+4. **Стили дизайна и темы:**
+   - `DashStyle` и `DashTheme` полностью разделены.
+   - По итогам тестирования из стилей оставлены **только 2**: `STANDARD` («Стандартный») и `MINIMAL` («Минимализм»). Промежуточные стили (`CarPlay Glass`, `BMW Live Cockpit`, `Bento Grid`) удалены.
+   - Выбор стиля добавлен в `MainActivity.kt`, `ClockCarAppService.kt` (AA) и `SetupWizardActivity.kt` (шаг 4 из 7).
+5. **Логика отображения без OBD и скрытия кнопок плеера:**
+   - Если OBD не подключён (и не демо) и музыки нет — рисуется чистый экран (только фон темы).
+   - Если OBD не подключён (и не демо), но музыка играет — рисуется плеер (на весь экран при `isPlayerFullscreenWithoutObd = true`, либо справа).
+   - Кнопки плеера (`DashboardActivity` и `ActionStrip` в AA) скрываются, если плеер не отображается (`!renderer.isPlayerVisible(...)`).
+6. **Инфраструктура и ребрендинг (выполнено в `dev`):**
+   - Исправлены ошибки сборки в `DashboardActivity.kt` (`onResume`) и `ClockCarAppService.kt` (`visW: Float`).
+   - Добавлены Gradle Wrapper 8.7, `tools/deploy.ps1` (включая `-DownloadsOnly` для KingInstaller) и `AGENTS.md`.
+   - Проект, пакет (`com.zheludov.bimmerdesk`), настройки (`bimmerdesk_prefs`) и GitHub-репозиторий переименованы в **BimmerDesk**.
+
+---
+
+## 5. Текущие задачи и бэклог (что делать дальше)
+
+### [x] Приоритет 1 — Проверить сборку и запушить `dev`
+- Выполнено: ошибки компиляции в `DashboardActivity.kt` и `ClockCarAppService.kt` исправлены, чистая сборка `./gradlew clean assembleDebug` проходит, изменения запушены в `origin/dev`.
+
+### [ ] Приоритет 2 — Управление плеером в демо-режиме
+- **Проблема:** в демо-режиме, когда нет активного реального плеера (`activeController == null`), кнопки `⏮ / ⏯ / ⏭` ничего не делают.
+- **Задача:** в `MediaManager.kt` реализовать переключение паузы/воспроизведения и перелистывание нескольких демо-треков при отсутствии реальной `MediaSession`. Как только появляется реальный трек (при включённом доступе к уведомлениям), управление и отображение должны мгновенно переключаться на него.
+
+### [ ] Приоритет 3 — Реактивность `ActionStrip` в Android Auto
+- В `ClockCarAppService.kt` отслеживать изменение флага `showPlayerControls` (в `onMediaChange` / `onRedraw` / `onVisibleAreaChanged`) и вызывать `invalidate()` при его смене, чтобы Android Auto динамически добавлял/убирал кнопки плеера из `ActionStrip`.
+
+### [ ] Приоритет 4 — Полировка и тест режима «без OBD»
+- Проверить отображение плеера без OBD (на весь экран и справа) для обоих стилей (`STANDARD` и `MINIMAL`) на смартфоне и в Android Auto.
+- При необходимости вывести переключатель `isPlayerFullscreenWithoutObd` в интерфейс настроек (`MainActivity.kt` и `ExtraSettingsScreen` в AA).
