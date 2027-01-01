@@ -1,0 +1,16 @@
+// VM-only: Maven Central rate-limits (HTTP 429) this cloud VM's shared IP,
+// so put Google's public Maven Central mirror first. Not part of the repo.
+def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def addMirror = { RepositoryHandler repos ->
+    if (!repos.findByName('MavenCentralMirror')) {
+        def m = repos.maven { name = 'MavenCentralMirror'; url = MIRROR }
+        repos.remove(m)
+        repos.add(0, m)
+    }
+}
+
+settingsEvaluated { settings ->
+    addMirror(settings.pluginManagement.repositories)
+    addMirror(settings.dependencyResolutionManagement.repositories)
+}
