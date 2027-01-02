@@ -101,12 +101,11 @@ cd C:\BimmerDesk
 Разработка ведётся строго в отдельной ветке **`experimental`** (не мержится в `dev` / `main` без явной команды).
 
 - **Режимы экрана (`DashMode`):** `TELEMETRY`, `LOUNGE`, `SPORT_DRAG`, `IPTV`, `VIDEO`.
-- **Пресеты в 1 клик (`DashPreset`):** `CITY`, `HIGHWAY`, `ATTACK`, `CINEMA`.
 - **Композитор Android Auto (`GlSurfaceCompositor.kt`):** EGL14 / OpenGL ES 2.0 `HandlerThread`, смешивающий OES-текстуру `ExoPlayer` и Canvas-оверлей (мини-HUD или телеметрия) на одном `Surface` Android Auto без конфликта продюсеров.
 - **Видео и IPTV (`VideoEngine.kt`, `IptvRepository.kt`, `YouTubeResolver.kt`, `ShareReceiverActivity.kt`):**
-  - Media3 ExoPlayer 1.4.1 (`hls`, `rtsp`, `datasource`).
-  - Парсер `#EXTM3U`/`#EXTINF` с кэшем `iptv_channels_cache.json`, группами, пагинацией для AA (`<= 6` строк) и 3 тестовыми HLS-потоками.
-  - Извлечение ссылок YouTube через InnerTube (`IOS` → `ANDROID` → `TVHTML5_SIMPLY_EMBEDDED_PLAYER`), системное меню «Поделиться» (`ACTION_SEND`, `text/plain`), история ссылок и локальные видео из `Movies/BimmerDesk`.
+  - Media3 ExoPlayer 1.4.1 (`hls`, `rtsp`, `datasource`) с `DefaultHttpDataSource` (UA, cross-protocol redirects, таймауты 15с) и раздельными слотами `phoneSurface` / `carSurface`.
+  - Парсер `#EXTM3U`/`#EXTINF` с кэшем `iptv_channels_cache.json`, группами, пагинацией для AA (`<= 6` строк) и 4 тестовыми HLS-потоками.
+  - Извлечение ссылок YouTube через InnerTube (`IOS 20.x` → `ANDROID_VR` → `ANDROID`), системное меню «Поделиться» (`ACTION_SEND`, `text/plain`), история ссылок и локальные видео из `Movies/BimmerDesk`.
 - **Спорт / Драг и диагностика (`SportDragRenderer.kt`, `DragRaceManager.kt`, `VoiceAlertManager.kt`, `ObdManager.kt`):**
   - Экран `SPORT_DRAG` (анти-H.264 `#050608`): 24-сегментный M Shift-Light bar (с настраиваемым порогом `4600..7400 RPM`), расчёт передачи **ZF 8HP50** (`RPM / SPEED`), Warm-up Guard (`ПРОГРЕВ` / `READY`), Dragy-таймер `0–100` / `100–200` с линейной интерполяцией, рекордами и демо-симуляцией заезда.
   - Голосовые TTS-алерты с cooldown (прогрев, перегрев масла/ОЖ/АКПП, передув, финиш драг-заезда).

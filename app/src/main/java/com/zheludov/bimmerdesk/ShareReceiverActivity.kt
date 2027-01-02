@@ -29,6 +29,12 @@ class ShareReceiverActivity : Activity() {
                     Prefs.setDashMode(this, DashMode.IPTV)
                 } else {
                     VideoEngine.playSharedOrDirectUrl(this, text, customTitle = subject, switchToVideoMode = true)
+                    if (!VideoEngine.hasCarSurface()) {
+                        startActivity(
+                            Intent(this, DashboardActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
                     Toast.makeText(
                         this,
                         S.t(this, "Отправлено на экран BimmerDesk...", "Sent to BimmerDesk car screen..."),

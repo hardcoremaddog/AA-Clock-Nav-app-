@@ -5,14 +5,22 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Surface
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -20,13 +28,20 @@ import java.util.concurrent.Executors
  * Unified Media3 ExoPlayer engine supporting IPTV HLS (.m3u8), YouTube streams,
  * RTSP cameras, direct MP4/TS streams, and local offline videos.
  */
+@OptIn(UnstableApi::class)
 object VideoEngine {
+    private const val TAG = "BimmerVideo"
+    private const val BROWSER_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val listeners = mutableSetOf<() -> Unit>()
 
     @Volatile private var player: ExoPlayer? = null
-    @Volatile private var currentSurface: Surface? = null
+    private var httpFactory: DefaultHttpDataSource.Factory? = null
+    @Volatile private var phoneSurface: Surface? = null
+    @Volatile private var carSurface: Surface? = null
 
     @Volatile var isPlaying: Boolean = false
     @Volatile var isBuffering: Boolean = false
@@ -45,14 +60,49 @@ object VideoEngine {
         synchronized(listeners) { listeners.toList() }.forEach { it.invoke() }
     }
 
+    private fun pickTargetSurface(): Surface? {
+        val ps = phoneSurface
+        if (ps != null && ps.isValid) return ps
+        val cs = carSurface
+        if (cs != null && cs.isValid) return cs
+        return null
+    }
+
+    private fun applySurfaceNow(p: ExoPlayer) {
+        try {
+            val target = pickTargetSurface()
+            if (target != null) {
+                p.setVideoSurface(target)
+            } else {
+                p.clearVideoSurface()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun applySurface() {
+        mainHandler.post {
+            val p = player ?: return@post
+            applySurfaceNow(p)
+        }
+    }
+
     private fun ensurePlayer(ctx: Context): ExoPlayer {
         player?.let { return it }
         val appCtx = ctx.applicationContext
+        val hf = DefaultHttpDataSource.Factory()
+            .setUserAgent(BROWSER_UA)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(15000)
+        httpFactory = hf
+        val dsf = DefaultDataSource.Factory(appCtx, hf)
+
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
         val p = ExoPlayer.Builder(appCtx)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -77,31 +127,40 @@ object VideoEngine {
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorText = error.localizedMessage ?: error.errorCodeName
+                var detail: String? = null
+                var cur: Throwable? = error.cause
+                while (cur != null) {
+                    if (cur is HttpDataSource.InvalidResponseCodeException) {
+                        detail = "HTTP ${cur.responseCode}"
+                        break
+                    }
+                    if (!cur.message.isNullOrBlank()) {
+                        detail = cur.message
+                    }
+                    cur = cur.cause
+                }
+                errorText = error.errorCodeName + (detail?.let { ": $it" } ?: "")
+                Log.e(TAG, errorText, error)
                 notifyAllListeners()
             }
         })
 
-        currentSurface?.let { s ->
-            if (s.isValid) p.setVideoSurface(s)
-        }
+        applySurfaceNow(p)
         player = p
         return p
     }
 
-    fun attachVideoSurface(surface: Surface?) {
-        currentSurface = surface
-        mainHandler.post {
-            val p = player ?: return@post
-            try {
-                if (surface != null && surface.isValid) {
-                    p.setVideoSurface(surface)
-                } else {
-                    p.clearVideoSurface()
-                }
-            } catch (_: Exception) {}
-        }
+    fun attachPhoneSurface(surface: Surface?) {
+        phoneSurface = surface
+        applySurface()
     }
+
+    fun attachCarSurface(surface: Surface?) {
+        carSurface = surface
+        applySurface()
+    }
+
+    fun hasCarSurface(): Boolean = carSurface?.isValid == true
 
     fun hasActiveVideo(): Boolean = currentUrl.isNotBlank() && (isPlaying || isBuffering || videoWidth > 0)
 
@@ -151,16 +210,18 @@ object VideoEngine {
             val resolved = YouTubeResolver.resolve(rawInput, customTitle)
             if (resolved == null) {
                 isBuffering = false
+                val err = YouTubeResolver.lastError
                 errorText = S.t(
                     appCtx,
-                    "Не удалось извлечь видеопоток (проверьте ссылку или интернет)",
-                    "Could not extract playable stream (check link or network)"
+                    "Не удалось извлечь видеопоток: $err",
+                    "Could not extract stream: $err"
                 )
+                Log.w(TAG, errorText)
                 notifyAllListeners()
                 return@execute
             }
             Prefs.addVideoHistory(appCtx, resolved.title, resolved.originalUrl)
-            startStream(appCtx, resolved.streamUrl, resolved.title, resolved.author)
+            startStream(appCtx, resolved.streamUrl, resolved.title, resolved.author, resolved.userAgent)
         }
     }
 
@@ -171,25 +232,47 @@ object VideoEngine {
         startStream(appCtx, uri, name, S.t(appCtx, "Локальный файл", "Local file"))
     }
 
-    private fun startStream(appCtx: Context, uriStr: String, title: String, subtitle: String) {
+    private fun startStream(
+        appCtx: Context,
+        uriStr: String,
+        title: String,
+        subtitle: String,
+        userAgent: String? = null
+    ) {
         currentUrl = uriStr
         currentTitle = title
         currentSubtitle = subtitle
         errorText = ""
         isBuffering = true
+        videoWidth = 0
+        videoHeight = 0
         showBanner()
         notifyAllListeners()
 
         mainHandler.post {
             try {
+                Log.i(TAG, "play $uriStr")
                 val p = ensurePlayer(appCtx)
-                val item = MediaItem.fromUri(Uri.parse(uriStr))
-                p.setMediaItem(item)
+                httpFactory?.setUserAgent(userAgent ?: BROWSER_UA)
+
+                val lower = uriStr.lowercase()
+                val mime = when {
+                    lower.startsWith("rtsp://") -> MimeTypes.APPLICATION_RTSP
+                    lower.contains(".m3u8") || lower.contains("/manifest/hls") || lower.contains("format=m3u8") ->
+                        MimeTypes.APPLICATION_M3U8
+                    else -> null
+                }
+                val builder = MediaItem.Builder().setUri(Uri.parse(uriStr))
+                if (mime != null) builder.setMimeType(mime)
+
+                applySurfaceNow(p)
+                p.setMediaItem(builder.build())
                 p.prepare()
                 p.playWhenReady = true
             } catch (e: Exception) {
                 isBuffering = false
                 errorText = e.message ?: "Playback error"
+                Log.e(TAG, errorText, e)
                 notifyAllListeners()
             }
         }

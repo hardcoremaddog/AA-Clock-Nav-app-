@@ -438,42 +438,6 @@ class MainActivity : Activity() {
         expCard.addView(modeRow1)
         expCard.addView(modeRow2)
 
-        expCard.addView(fieldLabel(S.t(this, "Быстрые пресеты (1 клик)", "Quick Presets (1-Tap)")))
-        val presetRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val presetRow2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-        }
-        DashPreset.values().forEachIndexed { idx, preset ->
-            val b = Button(this).apply {
-                text = S.presetTitle(this@MainActivity, preset)
-                isAllCaps = false
-                textSize = 12f
-                maxLines = 1
-                setTextColor(Color.parseColor("#CBD5E1"))
-                background = roundedBg("#161D2B", "#273247", 12)
-                setPadding(dp(8), dp(9), dp(8), dp(9))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx % 2 == 0) rightMargin = dp(4) else leftMargin = dp(4)
-                }
-                setOnClickListener {
-                    Prefs.applyPreset(this@MainActivity, preset)
-                    Toast.makeText(
-                        this@MainActivity,
-                        S.t(this@MainActivity, "Пресет: ${S.presetTitle(this@MainActivity, preset)}", "Preset: ${S.presetTitle(this@MainActivity, preset)}"),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    refreshAllUi()
-                }
-            }
-            if (idx < 2) presetRow1.addView(b) else presetRow2.addView(b)
-        }
-        expCard.addView(presetRow1)
-        expCard.addView(presetRow2)
-
         expCard.addView(fieldLabel(S.t(this, "YouTube / M3U8 / RTSP / Прямая ссылка", "YouTube / M3U8 / RTSP / Direct URL")))
         videoUrlEt = inputField("", "https://youtu.be/... / .m3u8 / rtsp://")
         expCard.addView(videoUrlEt)

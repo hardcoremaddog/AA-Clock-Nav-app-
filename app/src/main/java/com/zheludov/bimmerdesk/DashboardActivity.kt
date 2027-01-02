@@ -107,7 +107,7 @@ class DashboardActivity : Activity() {
                     phoneVideoSurface = s
                     val mode = Prefs.getDashMode(this@DashboardActivity)
                     if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
-                        VideoEngine.attachVideoSurface(s)
+                        VideoEngine.attachPhoneSurface(s)
                         applyVideoFitTransform()
                     }
                 }
@@ -117,7 +117,7 @@ class DashboardActivity : Activity() {
                 }
 
                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                    VideoEngine.attachVideoSurface(null)
+                    VideoEngine.attachPhoneSurface(null)
                     phoneVideoSurface?.release()
                     phoneVideoSurface = null
                     return true
@@ -266,11 +266,11 @@ class DashboardActivity : Activity() {
                     phoneVideoSurface?.release()
                     phoneVideoSurface = Surface(st)
                 }
-                VideoEngine.attachVideoSurface(phoneVideoSurface)
+                VideoEngine.attachPhoneSurface(phoneVideoSurface)
                 applyVideoFitTransform()
             }
         } else if (phoneVideoSurface != null) {
-            VideoEngine.attachVideoSurface(null)
+            VideoEngine.attachPhoneSurface(null)
         }
     }
 
@@ -312,7 +312,7 @@ class DashboardActivity : Activity() {
         MediaManager.removeListener(onRedraw)
         VideoEngine.removeListener(onRedraw)
         Prefs.removeListener(onRedraw)
-        VideoEngine.attachVideoSurface(null)
+        VideoEngine.attachPhoneSurface(null)
     }
 
     override fun onDestroy() {

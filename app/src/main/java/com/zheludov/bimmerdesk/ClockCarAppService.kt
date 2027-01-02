@@ -305,7 +305,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         }
         if (s != null) {
             compositor.attachCarSurface(s, sc.width, sc.height) { videoSurface ->
-                VideoEngine.attachVideoSurface(videoSurface)
+                VideoEngine.attachCarSurface(videoSurface)
             }
         }
         mainHandler.post { syncActionStripIfNeeded() }
@@ -435,14 +435,6 @@ class QuickMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Быстрые пресеты", "Quick Presets"))
-                    .addText(S.t(carContext, "Город • Трасса • Наваливаем • Кино", "City • Highway • Attack • Cinema"))
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(PresetPickerScreen(carContext)) }
-                    .build()
-            )
-            .addItem(
-                Row.Builder()
                     .setTitle(S.t(carContext, "IPTV / Видео", "IPTV / Video"))
                     .addText(videoSub)
                     .setBrowsable(true)
@@ -502,31 +494,6 @@ class ModePickerScreen(carContext: CarContext) : Screen(carContext) {
         }
         return ListTemplate.Builder()
             .setTitle(S.t(carContext, "Режим экрана", "Screen Mode"))
-            .setHeaderAction(Action.BACK)
-            .setSingleList(list.build())
-            .build()
-    }
-}
-
-class PresetPickerScreen(carContext: CarContext) : Screen(carContext) {
-    override fun onGetTemplate(): Template {
-        val list = ItemList.Builder()
-        DashPreset.values().forEach { preset ->
-            val title = S.presetTitle(carContext, preset)
-            list.addItem(
-                Row.Builder()
-                    .setTitle(title)
-                    .addText(S.presetSubtitle(carContext, preset))
-                    .setOnClickListener {
-                        Prefs.applyPreset(carContext, preset)
-                        CarToast.makeText(carContext, title, CarToast.LENGTH_SHORT).show()
-                        screenManager.popToRoot()
-                    }
-                    .build()
-            )
-        }
-        return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Быстрые пресеты", "Quick Presets"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()

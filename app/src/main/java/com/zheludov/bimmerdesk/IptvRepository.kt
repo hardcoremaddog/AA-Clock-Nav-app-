@@ -104,9 +104,12 @@ object IptvRepository {
         val demos = listOf(
             IptvChannel("Big Buck Bunny (HD HLS)", grp, "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"),
             IptvChannel("Tears of Steel (HD HLS)", grp, "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8"),
-            IptvChannel("Sintel Trailer (HLS)", grp, "https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8")
+            IptvChannel("Apple BipBop (HLS)", grp, "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8"),
+            IptvChannel("Akamai Live Test (HLS Live)", grp, "https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8")
         )
-        val merged = (demos + getChannels(ctx).filterNot { ch -> demos.any { it.url == ch.url } })
+        val merged = (demos + getChannels(ctx).filterNot { ch ->
+            demos.any { it.url == ch.url } || ch.url.contains("bitdash-a.akamaihd.net")
+        })
         saveChannels(ctx, merged)
         return merged.size
     }

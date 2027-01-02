@@ -29,20 +29,6 @@ object S {
         DashMode.VIDEO -> t(ctx, "Видео / YouTube", "Video / YouTube")
     }
 
-    fun presetTitle(ctx: Context, preset: DashPreset): String = when (preset) {
-        DashPreset.CITY -> t(ctx, "Город", "City")
-        DashPreset.HIGHWAY -> t(ctx, "Трасса / Ночь", "Highway / Night")
-        DashPreset.ATTACK -> t(ctx, "Наваливаем (Stage 2)", "Attack (Stage 2)")
-        DashPreset.CINEMA -> t(ctx, "Парковка / Кино", "Parked / Cinema")
-    }
-
-    fun presetSubtitle(ctx: Context, preset: DashPreset): String = when (preset) {
-        DashPreset.CITY -> t(ctx, "Контрастный 3×3: ОЖ, Масло, Наддув + плеер", "Contrast 3×3: Coolant, Oil, Boost + player")
-        DashPreset.HIGHWAY -> t(ctx, "Лаунж: крупные часы, дата и погода", "Lounge: crisp clock, date & weather")
-        DashPreset.ATTACK -> t(ctx, "Спорт / Драг: Shift-Light, передача и 0–100", "Sport / Drag: Shift-Light, gear & 0–100")
-        DashPreset.CINEMA -> t(ctx, "IPTV / Видео с мини-HUD температур", "IPTV / Video with mini thermal HUD")
-    }
-
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {
         CarProfile.F_SERIES -> t(ctx, "BMW F-серия", "BMW F-Series")
         CarProfile.G_SERIES -> t(ctx, "BMW G-серия", "BMW G-Series")

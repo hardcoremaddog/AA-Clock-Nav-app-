@@ -16,6 +16,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import java.text.SimpleDateFormat
@@ -178,7 +180,7 @@ class DashRenderer(private val ctx: Context) {
                 )
             }
             val boxW = min(area.width() * 0.84f, 680f)
-            val boxH = min(area.height() * 0.56f, 220f)
+            val boxH = min(area.height() * 0.62f, 260f)
             val box = RectF(
                 area.centerX() - boxW / 2f,
                 area.centerY() - boxH / 2f,
@@ -199,10 +201,19 @@ class DashRenderer(private val ctx: Context) {
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = max(14f, min(box.height() * 0.13f, 22f))
                 color = if (VideoEngine.errorText.isNotBlank()) 0xFFFF8A80.toInt() else 0xFFAEB9C9.toInt()
-                textAlign = Paint.Align.CENTER
+                textAlign = Paint.Align.LEFT
             }
-            val truncated = TextUtils.ellipsize(hint, tp, box.width() * 0.88f, TextUtils.TruncateAt.END).toString()
-            canvas.drawText(truncated, box.centerX(), box.top + box.height() * 0.68f, tp)
+            val layoutW = (box.width() * 0.88f).toInt().coerceAtLeast(1)
+            val layout = StaticLayout.Builder
+                .obtain(hint, 0, hint.length, tp, layoutW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(3)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .build()
+            canvas.save()
+            canvas.translate(box.left + box.width() * 0.06f, box.top + box.height() * 0.48f)
+            layout.draw(canvas)
+            canvas.restore()
             headerPaint.textAlign = Paint.Align.LEFT
             return
         }

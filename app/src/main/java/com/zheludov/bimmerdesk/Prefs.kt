@@ -99,13 +99,6 @@ enum class DashMode(val id: String) {
     VIDEO("video")
 }
 
-enum class DashPreset(val id: String) {
-    CITY("city"),
-    HIGHWAY("highway"),
-    ATTACK("attack"),
-    CINEMA("cinema")
-}
-
 enum class BackdropStyle { TRICOLOR, AMBER_GLOW, BLUE_GLOW, NONE }
 
 enum class DashTheme(
@@ -569,41 +562,6 @@ object Prefs {
     fun setDashMode(ctx: Context, mode: DashMode) {
         sp(ctx).edit().putString("dash_mode", mode.id).apply()
         notifyChanged()
-    }
-
-    fun applyPreset(ctx: Context, preset: DashPreset) {
-        when (preset) {
-            DashPreset.CITY -> {
-                setStyle(ctx, DashStyle.CONTRAST)
-                setGridCount(ctx, 3)
-                setShowPlayer(ctx, true)
-                setTopSlotId(ctx, 0, SensorType.COOLANT.id)
-                setTopSlotId(ctx, 1, SensorType.OIL.id)
-                setTopSlotId(ctx, 2, SensorType.BOOST.id)
-                setBottomSlotId(ctx, 0, SensorType.ATF.id)
-                setBottomSlotId(ctx, 1, SensorType.INTAKE.id)
-                setBottomSlotId(ctx, 2, SensorType.FUEL_REM.id)
-                setDashMode(ctx, DashMode.TELEMETRY)
-            }
-            DashPreset.HIGHWAY -> {
-                setDashMode(ctx, DashMode.LOUNGE)
-            }
-            DashPreset.ATTACK -> {
-                setStyle(ctx, DashStyle.CONTRAST)
-                setTopSlotId(ctx, 0, SensorType.BOOST.id)
-                setTopSlotId(ctx, 1, SensorType.OIL.id)
-                setTopSlotId(ctx, 2, SensorType.ATF.id)
-                setBottomSlotId(ctx, 0, SensorType.TIMING.id)
-                setBottomSlotId(ctx, 1, SensorType.INTAKE.id)
-                setBottomSlotId(ctx, 2, SensorType.AFR.id)
-                setDashMode(ctx, DashMode.SPORT_DRAG)
-            }
-            DashPreset.CINEMA -> {
-                setVideoHudEnabled(ctx, true)
-                val target = if (getLastIptvUrl(ctx).isNotBlank()) DashMode.IPTV else DashMode.VIDEO
-                setDashMode(ctx, target)
-            }
-        }
     }
 
     fun isVideoHudEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("video_hud_enabled", true)
