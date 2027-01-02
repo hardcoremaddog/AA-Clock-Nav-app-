@@ -69,31 +69,33 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
     @Volatile private var lastDashMode: DashMode? = null
     @Volatile private var lastVideoPlaying: Boolean? = null
     @Volatile private var lastDragState: DragRaceManager.DragState? = null
+    @Volatile private var lastSourceKind: VideoEngine.MediaSourceKind? = null
+    @Volatile private var lastHasQualities: Boolean? = null
+    @Volatile private var lastCurrentFav: Boolean? = null
     private var setupLaunched = false
     private val visibleArea = Rect()
 
-    private fun computeShowPlayerControls(): Boolean {
-        if (Prefs.getDashMode(carContext) != DashMode.TELEMETRY) return false
-        val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
-        val visW = (if (hasVis) visibleArea.width() else surfW).toFloat()
-        val fullAspect = if (surfH > 0) visW / surfH.toFloat() else 1.7f
-        val hasRightCoolwalkCard = hasVis && (surfW - visibleArea.right) > surfW * 0.12f
-        val isShiftedRightTile = hasVis && visibleArea.left > surfW * 0.30f
-        val isSmallTile = fullAspect < 1.08f || visW < 520f || isShiftedRightTile
-        val isSplitCoolwalk = !isSmallTile && (hasRightCoolwalkCard || fullAspect < 1.62f)
-        return renderer.isPlayerVisible(isSmallTile, isSplitCoolwalk)
+    private fun computeShowMediaStrip(): Boolean {
+        val media = MediaManager.getState(carContext)
+        return Prefs.isShowPlayer(carContext) || media.isPlaying || media.title.isNotBlank()
     }
 
     private fun syncActionStripIfNeeded() {
         val mode = Prefs.getDashMode(carContext)
         val playing = MediaManager.getState(carContext).isPlaying
         val videoPlaying = VideoEngine.isPlaying
-        val showControls = computeShowPlayerControls()
+        val showControls = computeShowMediaStrip()
         val dragState = DragRaceManager.state
+        val kind = VideoEngine.currentSourceKind
+        val hasQ = VideoEngine.availableQualities.size > 1
+        val curFav = kind == VideoEngine.MediaSourceKind.IPTV && Prefs.isFavoriteIptv(carContext, VideoEngine.currentUrl)
         if (lastDashMode != mode ||
             lastKnownPlaying != playing ||
             lastVideoPlaying != videoPlaying ||
             lastShowPlayerControls != showControls ||
+            lastSourceKind != kind ||
+            lastHasQualities != hasQ ||
+            lastCurrentFav != curFav ||
             (mode == DashMode.SPORT_DRAG && lastDragState != dragState)
         ) {
             lastDashMode = mode
@@ -101,6 +103,9 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             lastVideoPlaying = videoPlaying
             lastShowPlayerControls = showControls
             lastDragState = dragState
+            lastSourceKind = kind
+            lastHasQualities = hasQ
+            lastCurrentFav = curFav
             invalidate()
         }
     }
@@ -187,37 +192,59 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         val mode = Prefs.getDashMode(carContext)
         val playing = MediaManager.getState(carContext).isPlaying
         val videoPlaying = VideoEngine.isPlaying
-        val showPlayerControls = computeShowPlayerControls()
+        val showMediaStrip = computeShowMediaStrip()
         val dragState = DragRaceManager.state
+        val kind = VideoEngine.currentSourceKind
+        val hasQualities = kind == VideoEngine.MediaSourceKind.DIRECT && VideoEngine.availableQualities.size > 1
+        val curFav = kind == VideoEngine.MediaSourceKind.IPTV && Prefs.isFavoriteIptv(carContext, VideoEngine.currentUrl)
 
         lastDashMode = mode
         lastKnownPlaying = playing
         lastVideoPlaying = videoPlaying
-        lastShowPlayerControls = showPlayerControls
+        lastShowPlayerControls = showMediaStrip
         lastDragState = dragState
+        lastSourceKind = kind
+        lastHasQualities = hasQualities
+        lastCurrentFav = curFav
 
+        // Top ActionStrip (max 4 actions): context action(s) + Mode Cycle + Settings
         val stripBuilder = ActionStrip.Builder()
         when (mode) {
             DashMode.VIDEO -> {
-                stripBuilder
-                    .addAction(
+                if (hasQualities) {
+                    stripBuilder.addAction(
                         Action.Builder()
-                            .setIcon(icon(R.drawable.ic_aa_prev))
-                            .setOnClickListener { VideoEngine.prevAction(carContext) }
+                            .setIcon(icon(R.drawable.ic_aa_quality))
+                            .setOnClickListener { screenManager.push(YouTubeQualityScreen(carContext)) }
                             .build()
                     )
-                    .addAction(
+                } else {
+                    stripBuilder.addAction(
                         Action.Builder()
-                            .setIcon(icon(if (videoPlaying) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                            .setOnClickListener { VideoEngine.playPause(carContext) }
+                            .setIcon(icon(R.drawable.ic_aa_tv_list))
+                            .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
                             .build()
                     )
-                    .addAction(
+                }
+                if (kind == VideoEngine.MediaSourceKind.IPTV && VideoEngine.currentUrl.isNotBlank()) {
+                    stripBuilder.addAction(
                         Action.Builder()
-                            .setIcon(icon(R.drawable.ic_aa_next))
-                            .setOnClickListener { VideoEngine.nextAction(carContext) }
+                            .setIcon(icon(if (curFav) R.drawable.ic_aa_star else R.drawable.ic_aa_star_outline))
+                            .setOnClickListener {
+                                val added = Prefs.toggleFavoriteIptv(carContext, VideoEngine.currentUrl)
+                                CarToast.makeText(
+                                    carContext,
+                                    if (added) S.t(carContext, "★ Добавлено в избранное", "★ Added to favorites")
+                                    else S.t(carContext, "Убрано из избранного", "Removed from favorites"),
+                                    CarToast.LENGTH_SHORT
+                                ).show()
+                                VideoEngine.showBanner(2500L)
+                                syncActionStripIfNeeded()
+                                drawNow()
+                            }
                             .build()
                     )
+                }
             }
             DashMode.DYNO -> {
                 stripBuilder
@@ -269,32 +296,22 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                         .build()
                 )
             }
-            DashMode.TELEMETRY, DashMode.LOUNGE -> {
-                if (showPlayerControls) {
-                    stripBuilder
-                        .addAction(
-                            Action.Builder()
-                                .setIcon(icon(R.drawable.ic_aa_prev))
-                                .setOnClickListener { MediaManager.previous() }
-                                .build()
-                        )
-                        .addAction(
-                            Action.Builder()
-                                .setIcon(icon(if (playing) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                                .setOnClickListener { MediaManager.playPause() }
-                                .build()
-                        )
-                        .addAction(
-                            Action.Builder()
-                                .setIcon(icon(R.drawable.ic_aa_next))
-                                .setOnClickListener { MediaManager.next() }
-                                .build()
-                        )
-                }
-            }
+            DashMode.TELEMETRY, DashMode.LOUNGE -> {}
         }
 
         val strip = stripBuilder
+            .addAction(
+                Action.Builder()
+                    .setIcon(icon(R.drawable.ic_aa_mode))
+                    .setOnClickListener {
+                        val next = Prefs.cycleNextDashMode(carContext)
+                        VideoEngine.ensureModeReady(carContext, next)
+                        CarToast.makeText(carContext, S.modeTitle(carContext, next), CarToast.LENGTH_SHORT).show()
+                        syncActionStripIfNeeded()
+                        drawNow()
+                    }
+                    .build()
+            )
             .addAction(
                 Action.Builder()
                     .setIcon(icon(R.drawable.ic_aa_settings))
@@ -303,9 +320,61 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             )
             .build()
 
-        return NavigationTemplate.Builder()
-            .setActionStrip(strip)
-            .build()
+        // Side MapActionStrip (icon-only, max 4 actions): full media / TV controls!
+        val navBuilder = NavigationTemplate.Builder().setActionStrip(strip)
+        if (mode == DashMode.VIDEO) {
+            val mapStrip = ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_prev))
+                        .setOnClickListener { VideoEngine.prevAction(carContext) }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(if (videoPlaying) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
+                        .setOnClickListener { VideoEngine.playPause(carContext) }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_next))
+                        .setOnClickListener { VideoEngine.nextAction(carContext) }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_tv_list))
+                        .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
+                        .build()
+                )
+                .build()
+            navBuilder.setMapActionStrip(mapStrip)
+        } else if (showMediaStrip) {
+            val mapStrip = ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_prev))
+                        .setOnClickListener { MediaManager.previous() }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(if (playing) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
+                        .setOnClickListener { MediaManager.playPause() }
+                        .build()
+                )
+                .addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_next))
+                        .setOnClickListener { MediaManager.next() }
+                        .build()
+                )
+                .build()
+            navBuilder.setMapActionStrip(mapStrip)
+        }
+
+        return navBuilder.build()
     }
 
     override fun onSurfaceAvailable(sc: SurfaceContainer) {
@@ -522,18 +591,19 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     override fun onGetTemplate(): Template {
-        val channelsCount = IptvRepository.getChannels(carContext).size
+        val channelsCount = IptvRepository.getActiveChannels(carContext).size
         val historyCount = Prefs.getVideoHistory(carContext).size
         val localCount = YouTubeResolver.listLocalVideos(carContext).size
         val hudOn = Prefs.isVideoHudEnabled(carContext)
+        val hasQualities = VideoEngine.availableQualities.size > 1
 
         val list = ItemList.Builder()
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "IPTV каналы ($channelsCount)", "IPTV Channels ($channelsCount)"))
-                    .addText(S.t(carContext, "Группы и список каналов", "Groups & channel list"))
+                    .addText(S.t(carContext, "Избранное, недавние, плейлисты, группы", "Favorites, recent, playlists, groups"))
                     .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(IptvGroupsScreen(carContext)) }
+                    .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
                     .build()
             )
             .addItem(
@@ -553,19 +623,28 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
             .addItem(
-                Row.Builder()
-                    .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
-                    .addText(S.t(carContext, "4 открытых HD-потока для проверки", "4 public HD test streams"))
-                    .setOnClickListener {
-                        val total = IptvRepository.addDemoChannels(carContext)
-                        CarToast.makeText(
-                            carContext,
-                            S.t(carContext, "Добавлено! Всего каналов: $total", "Loaded! Total channels: $total"),
-                            CarToast.LENGTH_SHORT
-                        ).show()
-                        invalidate()
-                    }
-                    .build()
+                if (hasQualities) {
+                    Row.Builder()
+                        .setTitle(S.t(carContext, "Качество YouTube", "YouTube Quality"))
+                        .addText(VideoEngine.currentQualityLabel.ifBlank { S.t(carContext, "Авто (720p)", "Auto (720p)") })
+                        .setBrowsable(true)
+                        .setOnClickListener { screenManager.push(YouTubeQualityScreen(carContext)) }
+                        .build()
+                } else {
+                    Row.Builder()
+                        .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
+                        .addText(S.t(carContext, "4 открытых HD-потока для проверки", "4 public HD test streams"))
+                        .setOnClickListener {
+                            val total = IptvRepository.addDemoChannels(carContext)
+                            CarToast.makeText(
+                                carContext,
+                                S.t(carContext, "Добавлено! Всего каналов: $total", "Loaded! Total channels: $total"),
+                                CarToast.LENGTH_SHORT
+                            ).show()
+                            invalidate()
+                        }
+                        .build()
+                }
             )
             .addItem(
                 Row.Builder()
@@ -592,9 +671,149 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "IPTV / Видео", "IPTV / Video"))
+            .setTitle(S.t(carContext, "Видео / ТВ", "Video / TV"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
+            .build()
+    }
+}
+
+class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) { invalidate() }
+        })
+    }
+
+    override fun onGetTemplate(): Template {
+        val favCount = IptvRepository.getFavoriteChannels(carContext).size
+        val recCount = IptvRepository.getRecentChannels(carContext).size
+        val activePl = Prefs.getActiveIptvPlaylist(carContext)
+        val plCount = IptvRepository.getPlaylistNames(carContext).size
+        val grpCount = IptvRepository.getGroups(carContext).size
+        val chCount = IptvRepository.getActiveChannels(carContext).size
+        val isIptvPlaying = VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.IPTV && VideoEngine.currentUrl.isNotBlank()
+        val isCurFav = isIptvPlaying && Prefs.isFavoriteIptv(carContext, VideoEngine.currentUrl)
+
+        val list = ItemList.Builder()
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "★ Избранное ($favCount)", "★ Favorites ($favCount)"))
+                    .addText(S.t(carContext, "Любимые каналы в 1 клик", "Favorite channels in 1 tap"))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.FAVORITES)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "Недавние ($recCount)", "Recent ($recCount)"))
+                    .addText(S.t(carContext, "Последние просмотренные каналы", "Recently watched channels"))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.RECENT)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "Плейлисты ($plCount)", "Playlists ($plCount)"))
+                    .addText(activePl.ifBlank { S.t(carContext, "Активны все плейлисты", "All playlists active") })
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(IptvPlaylistsScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "Группы / Категории ($grpCount)", "Groups / Categories ($grpCount)"))
+                    .addText(S.t(carContext, "Быстрый выбор жанра под шайбу", "Browse channels by category"))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(IptvGroupsScreen(carContext)) }
+                    .build()
+            )
+            .addItem(
+                Row.Builder()
+                    .setTitle(S.t(carContext, "Все каналы ($chCount)", "All Channels ($chCount)"))
+                    .addText(S.t(carContext, "Полный список с листанием страниц", "Full list with page buttons"))
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.ALL)) }
+                    .build()
+            )
+            .addItem(
+                if (isIptvPlaying) {
+                    Row.Builder()
+                        .setTitle(
+                            if (isCurFav) S.t(carContext, "Убрать текущий из ★", "Remove Current from ★")
+                            else S.t(carContext, "Добавить текущий в ★", "Add Current to ★")
+                        )
+                        .addText(VideoEngine.currentTitle)
+                        .setOnClickListener {
+                            val added = Prefs.toggleFavoriteIptv(carContext, VideoEngine.currentUrl)
+                            CarToast.makeText(
+                                carContext,
+                                if (added) S.t(carContext, "★ Добавлено в избранное", "★ Added to favorites")
+                                else S.t(carContext, "Убрано из избранного", "Removed from favorites"),
+                                CarToast.LENGTH_SHORT
+                            ).show()
+                            invalidate()
+                        }
+                        .build()
+                } else {
+                    Row.Builder()
+                        .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
+                        .addText(S.t(carContext, "4 открытых HD-потока", "4 public HD streams"))
+                        .setOnClickListener {
+                            val total = IptvRepository.addDemoChannels(carContext)
+                            CarToast.makeText(carContext, S.t(carContext, "Всего каналов: $total", "Total channels: $total"), CarToast.LENGTH_SHORT).show()
+                            invalidate()
+                        }
+                        .build()
+                }
+            )
+            .build()
+
+        return ListTemplate.Builder()
+            .setTitle(S.t(carContext, "ТВ-менеджер IPTV", "IPTV Manager"))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list)
+            .build()
+    }
+}
+
+class IptvPlaylistsScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val active = Prefs.getActiveIptvPlaylist(carContext)
+        val allCount = IptvRepository.getChannels(carContext).size
+        val names = IptvRepository.getPlaylistNames(carContext)
+        val list = ItemList.Builder()
+
+        list.addItem(
+            Row.Builder()
+                .setTitle((if (active.isBlank()) "✓ " else "") + S.t(carContext, "Все плейлисты", "All Playlists"))
+                .addText(S.t(carContext, "Каналов: $allCount", "Channels: $allCount"))
+                .setOnClickListener {
+                    Prefs.setActiveIptvPlaylist(carContext, "")
+                    CarToast.makeText(carContext, S.t(carContext, "Активны все плейлисты", "All playlists active"), CarToast.LENGTH_SHORT).show()
+                    screenManager.pop()
+                }
+                .build()
+        )
+        names.take(5).forEach { name ->
+            val cnt = IptvRepository.getChannels(carContext).count { it.playlistName == name }
+            list.addItem(
+                Row.Builder()
+                    .setTitle((if (active == name) "✓ " else "") + name)
+                    .addText(S.t(carContext, "Каналов: $cnt", "Channels: $cnt"))
+                    .setOnClickListener {
+                        Prefs.setActiveIptvPlaylist(carContext, name)
+                        CarToast.makeText(carContext, name, CarToast.LENGTH_SHORT).show()
+                        screenManager.pop()
+                    }
+                    .build()
+            )
+        }
+
+        return ListTemplate.Builder()
+            .setTitle(S.t(carContext, "Плейлисты M3U", "M3U Playlists"))
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
             .build()
     }
 }
@@ -604,29 +823,23 @@ class IptvGroupsScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val groups = IptvRepository.getGroups(carContext)
-        val allLabel = S.t(carContext, "Все каналы", "All Channels")
-        val items = if (groups.isEmpty()) emptyList() else listOf(allLabel) + groups
-
         val maxRows = getSafeListLimit(carContext)
-        val needsPaging = items.size > maxRows
-        val pageSize = if (needsPaging) (maxRows - 1).coerceAtLeast(1) else maxRows
-        val totalPages = ((items.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val totalPages = ((groups.size + maxRows - 1) / maxRows).coerceAtLeast(1)
         if (page >= totalPages) page = 0
 
         val list = ItemList.Builder()
-        if (items.isEmpty()) {
+        if (groups.isEmpty()) {
             list.addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Нет каналов IPTV", "No IPTV Channels"))
-                    .addText(S.t(carContext, "Добавьте M3U на телефоне или нажмите «Тестовые потоки»", "Add M3U on phone or load Demo HLS streams"))
+                    .setTitle(S.t(carContext, "Нет групп IPTV", "No IPTV Groups"))
+                    .addText(S.t(carContext, "Добавьте M3U на телефоне или тестовые потоки", "Add M3U on phone or load Demo HLS"))
                     .build()
             )
         } else {
-            val from = page * pageSize
-            val to = minOf(from + pageSize, items.size)
-            items.subList(from, to).forEach { grp ->
-                val count = if (grp == allLabel) IptvRepository.getChannels(carContext).size
-                else IptvRepository.getChannelsByGroup(carContext, grp).size
+            val from = page * maxRows
+            val to = minOf(from + maxRows, groups.size)
+            groups.subList(from, to).forEach { grp ->
+                val count = IptvRepository.getChannelsByGroup(carContext, grp).size
                 list.addItem(
                     Row.Builder()
                         .setTitle(grp)
@@ -634,93 +847,181 @@ class IptvGroupsScreen(carContext: CarContext) : Screen(carContext) {
                         .setBrowsable(true)
                         .setOnClickListener {
                             screenManager.push(
-                                IptvChannelsScreen(carContext, if (grp == allLabel) null else grp)
+                                IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.GROUP, grp)
                             )
-                        }
-                        .build()
-                )
-            }
-            if (totalPages > 1) {
-                val nextNum = ((page + 1) % totalPages) + 1
-                list.addItem(
-                    Row.Builder()
-                        .setTitle(S.t(carContext, "Далее → (стр. $nextNum из $totalPages)", "Next → ($nextNum / $totalPages)"))
-                        .setOnClickListener {
-                            page = (page + 1) % totalPages
-                            invalidate()
                         }
                         .build()
                 )
             }
         }
 
-        return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Группы IPTV", "IPTV Groups"))
+        val builder = ListTemplate.Builder()
+            .setTitle(
+                if (totalPages > 1) "${S.t(carContext, "Группы IPTV", "IPTV Groups")} (${page + 1}/$totalPages)"
+                else S.t(carContext, "Группы IPTV", "IPTV Groups")
+            )
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
-            .build()
+
+        if (totalPages > 1) {
+            builder.setActionStrip(
+                ActionStrip.Builder()
+                    .addAction(
+                        Action.Builder()
+                            .setTitle("◀")
+                            .setOnClickListener {
+                                page = if (page <= 0) totalPages - 1 else page - 1
+                                invalidate()
+                            }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setTitle("▶")
+                            .setOnClickListener {
+                                page = (page + 1) % totalPages
+                                invalidate()
+                            }
+                            .build()
+                    )
+                    .build()
+            )
+        }
+        return builder.build()
     }
 }
 
-class IptvChannelsScreen(
+class IptvChannelListScreen(
     carContext: CarContext,
-    private val group: String?
+    private val filterMode: FilterMode,
+    private val group: String? = null
 ) : Screen(carContext) {
+    enum class FilterMode { ALL, FAVORITES, RECENT, GROUP }
     private var page = 0
 
     override fun onGetTemplate(): Template {
-        val channels = if (group == null) IptvRepository.getChannels(carContext)
-        else IptvRepository.getChannelsByGroup(carContext, group)
+        val channels = when (filterMode) {
+            FilterMode.ALL -> IptvRepository.getActiveChannels(carContext)
+            FilterMode.FAVORITES -> IptvRepository.getFavoriteChannels(carContext)
+            FilterMode.RECENT -> IptvRepository.getRecentChannels(carContext)
+            FilterMode.GROUP -> if (group != null) IptvRepository.getChannelsByGroup(carContext, group) else IptvRepository.getActiveChannels(carContext)
+        }
 
         val maxRows = getSafeListLimit(carContext)
-        val needsPaging = channels.size > maxRows
-        val pageSize = if (needsPaging) (maxRows - 1).coerceAtLeast(1) else maxRows
-        val totalPages = ((channels.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val totalPages = ((channels.size + maxRows - 1) / maxRows).coerceAtLeast(1)
         if (page >= totalPages) page = 0
 
         val list = ItemList.Builder()
         if (channels.isEmpty()) {
+            val emptyMsg = when (filterMode) {
+                FilterMode.FAVORITES -> S.t(carContext, "В избранном пока пусто", "No favorites yet")
+                FilterMode.RECENT -> S.t(carContext, "История каналов пуста", "No recent channels")
+                else -> S.t(carContext, "Список пуст", "No channels")
+            }
             list.addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Список пуст", "No channels"))
+                    .setTitle(emptyMsg)
                     .build()
             )
         } else {
-            val from = page * pageSize
-            val to = minOf(from + pageSize, channels.size)
-            val allChannels = IptvRepository.getChannels(carContext)
+            val from = page * maxRows
+            val to = minOf(from + maxRows, channels.size)
+            val activeList = IptvRepository.getActiveChannels(carContext)
             channels.subList(from, to).forEach { ch ->
-                val active = ch.url == VideoEngine.currentUrl && VideoEngine.isPlaying
+                val isPlayingNow = ch.url == VideoEngine.currentUrl && VideoEngine.isPlaying
+                val isFav = Prefs.isFavoriteIptv(carContext, ch.url)
+                val prefix = buildString {
+                    if (isPlayingNow) append("▶ ")
+                    if (isFav) append("★ ")
+                }
                 list.addItem(
                     Row.Builder()
-                        .setTitle(if (active) "▶ ${ch.name}" else ch.name)
+                        .setTitle("$prefix${ch.name}")
                         .addText(ch.group)
                         .setOnClickListener {
-                            val idx = allChannels.indexOfFirst { it.url == ch.url }
+                            val idx = activeList.indexOfFirst { it.url == ch.url }
                             VideoEngine.playIptvChannel(carContext, ch, idx)
                             screenManager.popToRoot()
                         }
                         .build()
                 )
             }
-            if (totalPages > 1) {
-                val nextNum = ((page + 1) % totalPages) + 1
-                list.addItem(
-                    Row.Builder()
-                        .setTitle(S.t(carContext, "Далее → (стр. $nextNum из $totalPages)", "Next → ($nextNum / $totalPages)"))
-                        .setOnClickListener {
-                            page = (page + 1) % totalPages
-                            invalidate()
-                        }
-                        .build()
-                )
-            }
         }
 
-        val baseTitle = group ?: S.t(carContext, "Все каналы", "All Channels")
+        val baseTitle = when (filterMode) {
+            FilterMode.FAVORITES -> S.t(carContext, "★ Избранное", "★ Favorites")
+            FilterMode.RECENT -> S.t(carContext, "Недавние", "Recent")
+            FilterMode.GROUP -> group ?: S.t(carContext, "Группа", "Group")
+            FilterMode.ALL -> S.t(carContext, "Все каналы", "All Channels")
+        }
         val title = if (totalPages > 1) "$baseTitle (${page + 1}/$totalPages)" else baseTitle
-        return ListTemplate.Builder()
+        val builder = ListTemplate.Builder()
             .setTitle(title)
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+
+        if (totalPages > 1) {
+            builder.setActionStrip(
+                ActionStrip.Builder()
+                    .addAction(
+                        Action.Builder()
+                            .setTitle("◀")
+                            .setOnClickListener {
+                                page = if (page <= 0) totalPages - 1 else page - 1
+                                invalidate()
+                            }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setTitle("▶")
+                            .setOnClickListener {
+                                page = (page + 1) % totalPages
+                                invalidate()
+                            }
+                            .build()
+                    )
+                    .build()
+            )
+        }
+        return builder.build()
+    }
+}
+
+class YouTubeQualityScreen(carContext: CarContext) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val pref = Prefs.getPreferredYtQuality(carContext)
+        val opts = VideoEngine.availableQualities.take(5)
+        val list = ItemList.Builder()
+
+        list.addItem(
+            Row.Builder()
+                .setTitle((if (pref <= 0) "✓ " else "") + S.t(carContext, "Авто (720p)", "Auto (720p)"))
+                .addText(S.t(carContext, "Оптимально для Android Auto", "Optimal for Android Auto"))
+                .setOnClickListener {
+                    VideoEngine.selectYouTubeQuality(carContext, 0)
+                    CarToast.makeText(carContext, S.t(carContext, "Качество: Авто (720p)", "Quality: Auto (720p)"), CarToast.LENGTH_SHORT).show()
+                    screenManager.pop()
+                }
+                .build()
+        )
+        opts.forEach { opt ->
+            val selected = pref == opt.height
+            list.addItem(
+                Row.Builder()
+                    .setTitle((if (selected) "✓ " else "") + opt.label)
+                    .addText(if (opt.audioUrl != null) "MP4 + M4A" else "MP4")
+                    .setOnClickListener {
+                        VideoEngine.selectYouTubeQuality(carContext, opt.height)
+                        CarToast.makeText(carContext, "${S.t(carContext, "Качество:", "Quality:")} ${opt.label}", CarToast.LENGTH_SHORT).show()
+                        screenManager.pop()
+                    }
+                    .build()
+            )
+        }
+
+        return ListTemplate.Builder()
+            .setTitle(S.t(carContext, "Качество YouTube", "YouTube Quality"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()

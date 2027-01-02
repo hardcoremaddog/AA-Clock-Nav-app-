@@ -76,6 +76,8 @@ object VideoEngine {
     @Volatile var videoHeight: Int = 0
     @Volatile var bannerUntilMs: Long = 0L
     @Volatile var activeChannelIndex: Int = -1
+    @Volatile var availableQualities: List<YtQualityOption> = emptyList()
+    @Volatile var currentQualityLabel: String = ""
 
     fun addListener(l: () -> Unit) { synchronized(listeners) { listeners.add(l) } }
     fun removeListener(l: () -> Unit) { synchronized(listeners) { listeners.remove(l) } }
@@ -183,7 +185,7 @@ object VideoEngine {
         return p
     }
 
-    private fun playCandidateOnMain(appCtx: Context, p: ExoPlayer, cand: StreamCandidate) {
+    private fun playCandidateOnMain(appCtx: Context, p: ExoPlayer, cand: StreamCandidate, resumePosMs: Long = 0L) {
         try {
             val hf = DefaultHttpDataSource.Factory()
                 .setUserAgent(cand.userAgent?.takeIf { it.isNotBlank() } ?: BROWSER_UA)
@@ -193,7 +195,8 @@ object VideoEngine {
             if (cand.referer.isNotBlank()) {
                 hf.setDefaultRequestProperties(mapOf("Referer" to cand.referer))
             }
-            val dsf = DefaultDataSource.Factory(appCtx, hf)
+            val chunkedFactory = YouTubeChunkedDataSource.Factory(hf)
+            val dsf = DefaultDataSource.Factory(appCtx, chunkedFactory)
 
             val source: MediaSource = when {
                 !cand.audioUrl.isNullOrBlank() -> {
@@ -226,6 +229,7 @@ object VideoEngine {
 
             applySurfaceNow(p)
             p.setMediaSource(source)
+            if (resumePosMs > 0L) p.seekTo(resumePosMs)
             p.prepare()
             p.playWhenReady = true
         } catch (e: Exception) {
@@ -282,7 +286,14 @@ object VideoEngine {
 
     fun isIptvActive(ctx: Context): Boolean =
         currentSourceKind == MediaSourceKind.IPTV ||
-            (currentSourceKind == MediaSourceKind.NONE && IptvRepository.getChannels(ctx).isNotEmpty())
+            (currentSourceKind == MediaSourceKind.NONE && IptvRepository.getActiveChannels(ctx).isNotEmpty())
+
+    fun getNextIptvChannelName(ctx: Context): String {
+        val all = IptvRepository.getActiveChannels(ctx)
+        if (all.size < 2) return ""
+        val next = if (activeChannelIndex < 0) 0 else (activeChannelIndex + 1) % all.size
+        return all.getOrNull(next)?.name.orEmpty()
+    }
 
     fun prevAction(ctx: Context) {
         if (currentSourceKind == MediaSourceKind.DIRECT) {
@@ -300,15 +311,22 @@ object VideoEngine {
         }
     }
 
-    fun showBanner(durationMs: Long = 4000L) {
+    fun showBanner(durationMs: Long = 4500L) {
         bannerUntilMs = System.currentTimeMillis() + durationMs
     }
 
     fun playIptvChannel(ctx: Context, channel: IptvChannel, index: Int = -1) {
         val appCtx = ctx.applicationContext
-        val all = IptvRepository.getChannels(appCtx)
-        activeChannelIndex = if (index >= 0) index else all.indexOfFirst { it.url == channel.url }
+        val all = IptvRepository.getActiveChannels(appCtx)
+        activeChannelIndex = if (index >= 0 && index < all.size && all[index].url == channel.url) {
+            index
+        } else {
+            all.indexOfFirst { it.url == channel.url }
+        }
+        availableQualities = emptyList()
+        currentQualityLabel = ""
         Prefs.setLastIptvUrl(appCtx, channel.url)
+        Prefs.addRecentIptv(appCtx, channel.url)
         Prefs.setDashMode(appCtx, DashMode.VIDEO)
 
         val base = StreamCandidate(
@@ -328,7 +346,7 @@ object VideoEngine {
 
     fun playLastOrFirstIptvChannel(ctx: Context): Boolean {
         val appCtx = ctx.applicationContext
-        val all = IptvRepository.getChannels(appCtx)
+        val all = IptvRepository.getActiveChannels(appCtx)
         if (all.isEmpty()) return false
         val lastUrl = Prefs.getLastIptvUrl(appCtx)
         val idx = all.indexOfFirst { it.url == lastUrl }.let { if (it >= 0) it else 0 }
@@ -345,17 +363,52 @@ object VideoEngine {
     }
 
     fun nextIptvChannel(ctx: Context) {
-        val all = IptvRepository.getChannels(ctx)
+        val all = IptvRepository.getActiveChannels(ctx)
         if (all.isEmpty()) return
         val next = if (activeChannelIndex < 0) 0 else (activeChannelIndex + 1) % all.size
         playIptvChannel(ctx, all[next], next)
     }
 
     fun prevIptvChannel(ctx: Context) {
-        val all = IptvRepository.getChannels(ctx)
+        val all = IptvRepository.getActiveChannels(ctx)
         if (all.isEmpty()) return
         val prev = if (activeChannelIndex <= 0) all.lastIndex else activeChannelIndex - 1
         playIptvChannel(ctx, all[prev], prev)
+    }
+
+    fun selectYouTubeQuality(ctx: Context, targetHeight: Int) {
+        val appCtx = ctx.applicationContext
+        Prefs.setPreferredYtQuality(appCtx, targetHeight)
+        val opts = availableQualities
+        if (opts.isEmpty()) return
+        val picked = if (targetHeight <= 0) {
+            opts.firstOrNull { it.height == 720 } ?: opts.first()
+        } else {
+            opts.firstOrNull { it.height == targetHeight }
+                ?: opts.filter { it.height <= targetHeight }.maxByOrNull { it.height }
+                ?: opts.last()
+        }
+        currentQualityLabel = if (targetHeight <= 0) "Авто (${picked.label})" else picked.label
+        val cand = StreamCandidate(
+            uriStr = picked.streamUrl,
+            title = currentTitle,
+            subtitle = currentSubtitle,
+            userAgent = picked.userAgent,
+            audioUrl = picked.audioUrl
+        )
+        showBanner()
+        notifyAllListeners()
+
+        mainHandler.post {
+            val p = ensurePlayer(appCtx)
+            val resumePos = p.currentPosition.coerceAtLeast(0L)
+            pendingCandidates.clear()
+            currentUrl = cand.uriStr
+            isBuffering = true
+            errorText = ""
+            playCandidateOnMain(appCtx, p, cand, resumePosMs = resumePos)
+            notifyAllListeners()
+        }
     }
 
     fun playSharedOrDirectUrl(
@@ -375,13 +428,16 @@ object VideoEngine {
         currentUrl = ""
         videoWidth = 0
         videoHeight = 0
+        availableQualities = emptyList()
+        currentQualityLabel = ""
         currentTitle = customTitle?.takeIf { it.isNotBlank() } ?: S.t(appCtx, "Загрузка видео...", "Resolving video...")
         currentSubtitle = rawInput.take(64)
         showBanner()
         notifyAllListeners()
 
         bgExecutor.execute {
-            val resolvedList = YouTubeResolver.resolveAll(rawInput, customTitle)
+            val prefH = Prefs.getPreferredYtQuality(appCtx)
+            val resolvedList = YouTubeResolver.resolveAll(rawInput, customTitle, preferredHeight = prefH)
             if (resolvedList.isEmpty()) {
                 isBuffering = false
                 val err = YouTubeResolver.lastError
@@ -395,6 +451,8 @@ object VideoEngine {
                 return@execute
             }
             val first = resolvedList.first()
+            availableQualities = first.qualities
+            currentQualityLabel = first.qualityLabel
             Prefs.addVideoHistory(appCtx, first.title, first.originalUrl)
             val cands = buildList {
                 resolvedList.forEach { r ->
@@ -417,6 +475,8 @@ object VideoEngine {
 
     fun playLocalFile(ctx: Context, name: String, filePath: String) {
         val appCtx = ctx.applicationContext
+        availableQualities = emptyList()
+        currentQualityLabel = ""
         Prefs.setDashMode(appCtx, DashMode.VIDEO)
         val uri = Uri.fromFile(File(filePath)).toString()
         startCandidates(
@@ -469,6 +529,8 @@ object VideoEngine {
             errorText = ""
             videoWidth = 0
             videoHeight = 0
+            availableQualities = emptyList()
+            currentQualityLabel = ""
             notifyAllListeners()
         }
     }

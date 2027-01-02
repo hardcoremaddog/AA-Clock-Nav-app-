@@ -19,6 +19,8 @@ object S {
         DashStyle.STANDARD -> t(ctx, "Стандартный", "Standard")
         DashStyle.MINIMAL -> t(ctx, "Минимализм", "Minimalism")
         DashStyle.CONTRAST -> t(ctx, "Контрастный", "Contrast")
+        DashStyle.SPORT_DIALS -> t(ctx, "Спорт-шкалы", "Sport Dials")
+        DashStyle.PRO_BARS -> t(ctx, "Pro-Шкалы", "Pro Bars")
     }
 
     fun modeTitle(ctx: Context, mode: DashMode): String = when (mode) {

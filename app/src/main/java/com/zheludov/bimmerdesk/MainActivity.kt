@@ -478,13 +478,16 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(4))
         }
         expCard.addView(iptvStatusTv)
-        pickIptvBtn = primaryBtn(S.t(this, "📺   Выбрать канал IPTV", "📺   Pick IPTV Channel")) {
+        pickIptvBtn = primaryBtn(S.t(this, "Выбрать канал IPTV", "Pick IPTV Channel")) {
             IptvPickerDialog.show(this) { ch, idx ->
                 VideoEngine.playIptvChannel(this, ch, idx)
                 startActivity(Intent(this, DashboardActivity::class.java))
             }
         }
         expCard.addView(pickIptvBtn)
+        expCard.addView(secondaryBtn(S.t(this, "Менеджер плейлистов M3U", "Manage M3U Playlists")) {
+            IptvPlaylistManagerDialog.show(this) { refreshAllUi() }
+        })
         expCard.addView(secondaryBtn(S.t(this, "+ Добавить IPTV плейлист (M3U URL)", "+ Add IPTV Playlist (M3U URL)")) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -813,7 +816,14 @@ class MainActivity : Activity() {
         uiCard.addView(boostRow)
 
         uiCard.addView(fieldLabel(S.t(this, "Стиль дизайна", "Design Style")))
-        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val styleRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val styleRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
         val sMap = mutableMapOf<DashStyle, Button>()
         DashStyle.values().forEachIndexed { idx, st ->
             val b = Button(this).apply {
@@ -823,15 +833,16 @@ class MainActivity : Activity() {
                 maxLines = 1
                 setPadding(dp(4), dp(10), dp(4), dp(10))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(4)
+                    if (idx != 0 && idx != 3) leftMargin = dp(4)
                 }
                 setOnClickListener { Prefs.setStyle(this@MainActivity, st); refreshAllUi() }
             }
             sMap[st] = b
-            styleRow.addView(b)
+            if (idx < 3) styleRow1.addView(b) else styleRow2.addView(b)
         }
         styleBtns = sMap
-        uiCard.addView(styleRow)
+        uiCard.addView(styleRow1)
+        uiCard.addView(styleRow2)
 
         uiCard.addView(fieldLabel(S.t(this, "Цветовая тема", "Color Theme")))
         val themeRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1172,8 +1183,8 @@ class MainActivity : Activity() {
         )
         pickIptvBtn.text = S.t(
             this,
-            "📺   Выбрать канал IPTV ($chCount)",
-            "📺   Pick IPTV Channel ($chCount)"
+            "Выбрать канал IPTV ($chCount)",
+            "Pick IPTV Channel ($chCount)"
         )
 
         val hudOn = Prefs.isVideoHudEnabled(this)

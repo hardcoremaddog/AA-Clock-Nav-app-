@@ -88,7 +88,9 @@ enum class PhoneOrientation(val id: String) { AUTO("auto"), LANDSCAPE("landscape
 enum class DashStyle(val id: String) {
     STANDARD("standard"),
     MINIMAL("minimal"),
-    CONTRAST("contrast")
+    CONTRAST("contrast"),
+    SPORT_DIALS("sport_dials"),
+    PRO_BARS("pro_bars")
 }
 
 enum class DashMode(val id: String) {
@@ -205,11 +207,7 @@ object Prefs {
 
     fun getStyle(ctx: Context): DashStyle {
         val id = sp(ctx).getString("dash_style_v1", DashStyle.STANDARD.id) ?: DashStyle.STANDARD.id
-        return when (id) {
-            DashStyle.MINIMAL.id -> DashStyle.MINIMAL
-            DashStyle.CONTRAST.id -> DashStyle.CONTRAST
-            else -> DashStyle.STANDARD
-        }
+        return DashStyle.values().firstOrNull { it.id == id } ?: DashStyle.STANDARD
     }
 
     fun setStyle(ctx: Context, style: DashStyle) {
@@ -561,8 +559,20 @@ object Prefs {
     }
 
     fun setDashMode(ctx: Context, mode: DashMode) {
+        val prev = getDashMode(ctx)
         sp(ctx).edit().putString("dash_mode", mode.id).apply()
+        if (prev == DashMode.VIDEO && mode != DashMode.VIDEO) {
+            VideoEngine.stop()
+        }
         notifyChanged()
+    }
+
+    fun cycleNextDashMode(ctx: Context): DashMode {
+        val all = DashMode.values()
+        val cur = getDashMode(ctx)
+        val next = all[(all.indexOf(cur) + 1) % all.size]
+        setDashMode(ctx, next)
+        return next
     }
 
     fun isVideoHudEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("video_hud_enabled", true)
@@ -575,6 +585,77 @@ object Prefs {
     fun setVideoFillMode(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("video_fill_mode", v).apply()
         notifyChanged()
+    }
+
+    fun getPreferredYtQuality(ctx: Context): Int = sp(ctx).getInt("yt_preferred_quality", 0)
+    fun setPreferredYtQuality(ctx: Context, height: Int) {
+        sp(ctx).edit().putInt("yt_preferred_quality", height.coerceAtLeast(0)).apply()
+        notifyChanged()
+    }
+
+    fun getActiveIptvPlaylist(ctx: Context): String = sp(ctx).getString("iptv_active_playlist", "") ?: ""
+    fun setActiveIptvPlaylist(ctx: Context, name: String) {
+        sp(ctx).edit().putString("iptv_active_playlist", name.trim()).apply()
+        notifyChanged()
+    }
+
+    fun getFavoriteIptvUrls(ctx: Context): Set<String> {
+        val raw = sp(ctx).getString("iptv_favorites_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "")
+                    if (u.isNotBlank()) add(u)
+                }
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun isFavoriteIptv(ctx: Context, url: String): Boolean = url.isNotBlank() && url in getFavoriteIptvUrls(ctx)
+
+    fun toggleFavoriteIptv(ctx: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (clean.isBlank()) return false
+        val set = getFavoriteIptvUrls(ctx).toMutableSet()
+        val added = if (clean in set) {
+            set.remove(clean)
+            false
+        } else {
+            set.add(clean)
+            true
+        }
+        val arr = JSONArray()
+        set.forEach { arr.put(it) }
+        sp(ctx).edit().putString("iptv_favorites_json", arr.toString()).apply()
+        notifyChanged()
+        return added
+    }
+
+    fun getRecentIptvUrls(ctx: Context): List<String> {
+        val raw = sp(ctx).getString("iptv_recent_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "")
+                    if (u.isNotBlank()) add(u)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addRecentIptv(ctx: Context, url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) return
+        val updated = (listOf(clean) + getRecentIptvUrls(ctx).filterNot { it == clean }).take(10)
+        val arr = JSONArray()
+        updated.forEach { arr.put(it) }
+        sp(ctx).edit().putString("iptv_recent_json", arr.toString()).apply()
     }
 
     fun getShiftLightRpm(ctx: Context): Int = sp(ctx).getInt("shift_light_rpm", 6200).coerceIn(4500, 7500)

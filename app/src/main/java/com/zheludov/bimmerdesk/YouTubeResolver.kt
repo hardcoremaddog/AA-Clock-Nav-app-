@@ -10,6 +10,14 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class YtQualityOption(
+    val height: Int,
+    val label: String,
+    val streamUrl: String,
+    val audioUrl: String?,
+    val userAgent: String
+)
+
 data class ResolvedVideo(
     val title: String,
     val author: String,
@@ -17,7 +25,9 @@ data class ResolvedVideo(
     val originalUrl: String,
     val isYouTube: Boolean,
     val userAgent: String? = null,
-    val audioUrl: String? = null
+    val audioUrl: String? = null,
+    val qualities: List<YtQualityOption> = emptyList(),
+    val qualityLabel: String = ""
 )
 
 object YouTubeResolver {
@@ -52,7 +62,11 @@ object YouTubeResolver {
     fun resolve(rawInput: String, fallbackTitle: String? = null): ResolvedVideo? =
         resolveAll(rawInput, fallbackTitle).firstOrNull()
 
-    fun resolveAll(rawInput: String, fallbackTitle: String? = null): List<ResolvedVideo> {
+    fun resolveAll(
+        rawInput: String,
+        fallbackTitle: String? = null,
+        preferredHeight: Int = 0
+    ): List<ResolvedVideo> {
         lastError = ""
         val url = extractUrl(rawInput)
         if (url == null) {
@@ -112,7 +126,7 @@ object YouTubeResolver {
         val errors = mutableListOf<String>()
         for (client in clients) {
             try {
-                val (res, err) = queryInnerTube(videoId, client, url)
+                val (res, err) = queryInnerTube(videoId, client, url, preferredHeight)
                 if (res.isNotEmpty()) {
                     collected.addAll(res)
                     workingClients++
@@ -127,7 +141,12 @@ object YouTubeResolver {
             }
         }
         val deduped = collected.distinctBy { it.streamUrl to it.audioUrl }
-        if (deduped.isNotEmpty()) return deduped
+        if (deduped.isNotEmpty()) {
+            val bestQualities = deduped.maxByOrNull { it.qualities.size }?.qualities.orEmpty()
+            return if (bestQualities.isNotEmpty()) {
+                deduped.map { if (it.qualities.isEmpty()) it.copy(qualities = bestQualities) else it }
+            } else deduped
+        }
         lastError = errors.joinToString(" | ").ifBlank { "не удалось извлечь поток" }
         return emptyList()
     }
@@ -135,7 +154,8 @@ object YouTubeResolver {
     private fun queryInnerTube(
         videoId: String,
         client: YtClient,
-        originalUrl: String
+        originalUrl: String,
+        preferredHeight: Int = 0
     ): Pair<List<ResolvedVideo>, String?> {
         val endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         val clientObj = JSONObject()
@@ -199,8 +219,10 @@ object YouTubeResolver {
 
         val hlsUrl = streaming.optString("hlsManifestUrl", "")
 
-        // Best muxed MP4 format (video+audio in one URL, e.g., itag 18)
+        // Muxed MP4 formats (video+audio in one URL, e.g., itag 18)
         var muxedUrl: String? = null
+        var muxedHeight = 0
+        val muxedByHeight = linkedMapOf<Int, String>()
         val formats: JSONArray? = streaming.optJSONArray("formats")
         if (formats != null) {
             var bestHeight = -1
@@ -211,21 +233,18 @@ object YouTubeResolver {
                 val mime = f.optString("mimeType", "")
                 if (!mime.startsWith("video/mp4")) continue
                 val h = f.optInt("height", 0)
+                if (h in 144..1080) muxedByHeight[h] = url
                 if (h >= bestHeight) {
                     bestHeight = h
+                    muxedHeight = h
                     muxedUrl = url
                 }
             }
         }
 
-        // Best adaptive MP4 (avc1 preferred, <=1080p) + best MP4 audio pair
-        var bestAvc1080Url: String? = null
-        var bestAvc1080H = -1
-        var bestAvcAnyUrl: String? = null
-        var bestAvcAnyH = Int.MAX_VALUE
-        var bestMp41080Url: String? = null
-        var bestMp41080H = -1
-
+        // All adaptive MP4 videos by height (avc1 preferred per height) + best MP4 audio
+        val adapAvcByHeight = linkedMapOf<Int, String>()
+        val adapOtherByHeight = linkedMapOf<Int, String>()
         var bestAudioMp4Url: String? = null
         var bestAudioMp4Br = -1
         var bestAudioAnyUrl: String? = null
@@ -240,18 +259,13 @@ object YouTubeResolver {
                 val mime = f.optString("mimeType", "")
                 if (mime.startsWith("video/mp4")) {
                     val h = f.optInt("height", 0)
-                    val isAvc = mime.contains("avc1", ignoreCase = true)
-                    if (isAvc && h in 1..1080 && h >= bestAvc1080H) {
-                        bestAvc1080H = h
-                        bestAvc1080Url = url
-                    }
-                    if (isAvc && h > 0 && h < bestAvcAnyH) {
-                        bestAvcAnyH = h
-                        bestAvcAnyUrl = url
-                    }
-                    if (h in 1..1080 && h >= bestMp41080H) {
-                        bestMp41080H = h
-                        bestMp41080Url = url
+                    if (h in 144..1080) {
+                        val isAvc = mime.contains("avc1", ignoreCase = true)
+                        if (isAvc) {
+                            adapAvcByHeight[h] = url
+                        } else if (h !in adapOtherByHeight) {
+                            adapOtherByHeight[h] = url
+                        }
                     }
                 } else if (mime.startsWith("audio/mp4")) {
                     val br = f.optInt("bitrate", 0)
@@ -269,33 +283,80 @@ object YouTubeResolver {
             }
         }
 
-        val adapVideoUrl = bestAvc1080Url ?: bestAvcAnyUrl ?: bestMp41080Url
         val adapAudioUrl = bestAudioMp4Url ?: bestAudioAnyUrl
+        val allHeights = (adapAvcByHeight.keys + adapOtherByHeight.keys + muxedByHeight.keys).toSortedSet(reverseOrder())
+        val qualities = buildList {
+            for (h in allHeights) {
+                val adapV = adapAvcByHeight[h] ?: adapOtherByHeight[h]
+                val muxV = muxedByHeight[h]
+                when {
+                    adapV != null && adapAudioUrl != null -> {
+                        add(YtQualityOption(h, "${h}p", adapV, adapAudioUrl, client.ua))
+                    }
+                    muxV != null -> {
+                        add(YtQualityOption(h, "${h}p", muxV, null, client.ua))
+                    }
+                }
+            }
+        }
 
-        val adaptiveCandidate = if (adapVideoUrl != null && adapAudioUrl != null) {
+        val chosenOpt = if (qualities.isEmpty()) null else if (preferredHeight <= 0) {
+            qualities.firstOrNull { it.height == 720 } ?: qualities.first()
+        } else {
+            qualities.firstOrNull { it.height == preferredHeight }
+                ?: qualities.filter { it.height <= preferredHeight }.maxByOrNull { it.height }
+                ?: qualities.last()
+        }
+
+        val chosenLabel = chosenOpt?.let {
+            if (preferredHeight <= 0) "Авто (${it.label})" else it.label
+        }.orEmpty()
+
+        val adaptiveCandidate = chosenOpt?.takeIf { it.audioUrl != null }?.let {
             ResolvedVideo(
                 title = title,
                 author = author,
-                streamUrl = adapVideoUrl,
+                streamUrl = it.streamUrl,
                 originalUrl = originalUrl,
                 isYouTube = true,
                 userAgent = client.ua,
-                audioUrl = adapAudioUrl
+                audioUrl = it.audioUrl,
+                qualities = qualities,
+                qualityLabel = chosenLabel
             )
-        } else null
+        }
 
         val muxedCandidate = muxedUrl?.let {
-            ResolvedVideo(title, author, it, originalUrl, isYouTube = true, userAgent = client.ua)
+            val lbl = if (muxedHeight > 0) "${muxedHeight}p" else "MP4"
+            ResolvedVideo(
+                title = title,
+                author = author,
+                streamUrl = it,
+                originalUrl = originalUrl,
+                isYouTube = true,
+                userAgent = client.ua,
+                qualities = qualities,
+                qualityLabel = lbl
+            )
         }
 
         val hlsCandidate = hlsUrl.takeIf { it.isNotBlank() }?.let {
-            ResolvedVideo(title, author, it, originalUrl, isYouTube = true, userAgent = client.ua)
+            ResolvedVideo(
+                title = title,
+                author = author,
+                streamUrl = it,
+                originalUrl = originalUrl,
+                isYouTube = true,
+                userAgent = client.ua,
+                qualities = qualities,
+                qualityLabel = "HLS"
+            )
         }
 
         val candidates = if ((isLive || client.name == "IOS") && hlsCandidate != null) {
             listOfNotNull(hlsCandidate, muxedCandidate, adaptiveCandidate)
         } else {
-            // VOD: prefer adaptive HD MP4+M4A, then muxed MP4, then HLS manifest
+            // VOD: prefer chosen quality (default Auto 720p), then muxed MP4, then HLS manifest
             listOfNotNull(adaptiveCandidate, muxedCandidate, hlsCandidate)
         }
 
@@ -304,7 +365,7 @@ object YouTubeResolver {
             Log.w(TAG, "InnerTube ${client.name} had no playable streams for $videoId")
             return emptyList<ResolvedVideo>() to err
         }
-        Log.i(TAG, "InnerTube ${client.name} resolved ${candidates.size} candidate(s) for $videoId")
+        Log.i(TAG, "InnerTube ${client.name} resolved ${candidates.size} candidate(s), ${qualities.size} quality(s) for $videoId")
         return candidates to null
     }
 

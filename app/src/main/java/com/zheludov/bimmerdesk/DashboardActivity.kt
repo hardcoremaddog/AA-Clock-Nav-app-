@@ -2,6 +2,7 @@
 package com.zheludov.bimmerdesk
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Canvas
@@ -36,6 +37,8 @@ class DashboardActivity : Activity() {
     private lateinit var playPauseBtn: ImageButton
     private lateinit var nextBtn: ImageButton
     private lateinit var channelsBtn: ImageButton
+    private lateinit var qualityBtn: ImageButton
+    private lateinit var modeBtn: ImageButton
     private lateinit var controlsBar: LinearLayout
 
     private var phoneVideoSurface: Surface? = null
@@ -186,18 +189,6 @@ class DashboardActivity : Activity() {
                         invalidate()
                         true
                     }
-                    DashMode.VIDEO -> {
-                        val next = !Prefs.isVideoFillMode(this@DashboardActivity)
-                        Prefs.setVideoFillMode(this@DashboardActivity, next)
-                        applyVideoFitTransform()
-                        Toast.makeText(
-                            this@DashboardActivity,
-                            if (next) S.t(this@DashboardActivity, "Масштаб видео: Заполнить", "Video scale: Fill (Crop)")
-                            else S.t(this@DashboardActivity, "Масштаб видео: Вписать", "Video scale: Fit"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        true
-                    }
                     else -> false
                 }
             }
@@ -235,13 +226,27 @@ class DashboardActivity : Activity() {
                 else -> MediaManager.next()
             }
         }
-        channelsBtn = circleActionBtn(android.R.drawable.ic_menu_sort_by_size) {
+        channelsBtn = circleActionBtn(R.drawable.ic_aa_tv_list) {
             openIptvPicker()
+        }
+        qualityBtn = circleActionBtn(R.drawable.ic_aa_quality) {
+            openQualityPicker()
+        }
+        modeBtn = circleActionBtn(R.drawable.ic_aa_mode) {
+            val next = Prefs.cycleNextDashMode(this)
+            VideoEngine.ensureModeReady(this, next)
+            syncVideoSurfaceAndVisibility()
+            updatePlayIcon()
+            refreshPlayerControlsVisibility()
+            Toast.makeText(this, S.modeTitle(this, next), Toast.LENGTH_SHORT).show()
+            dashView.invalidate()
         }
         controlsBar.addView(prevBtn)
         controlsBar.addView(playPauseBtn)
         controlsBar.addView(nextBtn)
         controlsBar.addView(channelsBtn)
+        controlsBar.addView(qualityBtn)
+        controlsBar.addView(modeBtn)
         controlsBar.addView(circleActionBtn(R.drawable.ic_aa_settings, last = true) { openSettings() })
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
@@ -304,6 +309,31 @@ class DashboardActivity : Activity() {
         IptvPickerDialog.show(this) { ch, idx ->
             VideoEngine.playIptvChannel(this, ch, idx)
         }
+    }
+
+    private fun openQualityPicker() {
+        val opts = VideoEngine.availableQualities
+        if (opts.isEmpty()) {
+            Toast.makeText(this, "Качество недоступно для этого потока", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cur = Prefs.getPreferredYtQuality(this)
+        val labels = buildList {
+            add((if (cur == 0) "✓ " else "") + "Авто (720p)")
+            opts.forEach { opt ->
+                add((if (cur == opt.height) "✓ " else "") + opt.label)
+            }
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Качество YouTube")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val target = if (which == 0) 0 else opts[which - 1].height
+                val pickedLabel = if (target == 0) "Авто (720p)" else opts[which - 1].label
+                VideoEngine.selectYouTubeQuality(this, target)
+                Toast.makeText(this, "Качество: $pickedLabel", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun syncVideoSurfaceAndVisibility() {
@@ -401,19 +431,23 @@ class DashboardActivity : Activity() {
 
     private fun updateControlsForOrientation(isPortrait: Boolean) {
         val mode = Prefs.getDashMode(this)
-        val vis = when (mode) {
-            DashMode.VIDEO -> View.VISIBLE
-            DashMode.SPORT_DRAG, DashMode.DYNO, DashMode.LOUNGE -> View.GONE
-            DashMode.TELEMETRY -> {
-                val playerShown = renderer.isPlayerVisible()
-                if (isPortrait || !playerShown) View.GONE else View.VISIBLE
-            }
-        }
+        val media = MediaManager.getState(this)
+        val showTracks = mode == DashMode.VIDEO ||
+            Prefs.isShowPlayer(this) ||
+            media.isPlaying ||
+            media.title.isNotBlank()
+        val vis = if (showTracks) View.VISIBLE else View.GONE
         if (prevBtn.visibility != vis) prevBtn.visibility = vis
         if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
         if (nextBtn.visibility != vis) nextBtn.visibility = vis
         val chVis = if (mode == DashMode.VIDEO) View.VISIBLE else View.GONE
         if (channelsBtn.visibility != chVis) channelsBtn.visibility = chVis
+        val qVis = if (
+            mode == DashMode.VIDEO &&
+            VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.DIRECT &&
+            VideoEngine.availableQualities.size > 1
+        ) View.VISIBLE else View.GONE
+        if (qualityBtn.visibility != qVis) qualityBtn.visibility = qVis
     }
 
     private fun updatePlayIcon() {

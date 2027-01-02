@@ -221,31 +221,45 @@ class DashRenderer(private val ctx: Context) {
             return
         }
 
-        // Video is playing: keep canvas transparent and draw optional mini-HUD pills!
+        // Video is playing: keep canvas transparent and draw bottom-center mini-HUD (NO clock) + Smart-TV OSD banner!
         val showHud = Prefs.isVideoHudEnabled(ctx)
         val showBanner = System.currentTimeMillis() < VideoEngine.bannerUntilMs || VideoEngine.isBuffering
 
+        var hudTop = area.bottom - pad * 0.7f
+        var hudDrawn = false
         if (showHud) {
-            val parts = mutableListOf(currentTimeText())
+            val parts = mutableListOf<String>()
             if (ObdManager.isActiveOrDemo(ctx)) {
                 ObdManager.getValue(SensorType.COOLANT.id)?.let { parts.add("${S.t(ctx, "ОЖ", "C")} ${it.roundToInt()}°") }
                 ObdManager.getValue(SensorType.OIL.id)?.let { parts.add("${S.t(ctx, "Масло", "Oil")} ${it.roundToInt()}°") }
                 ObdManager.getValue(SensorType.ATF.id)?.let { parts.add("${S.t(ctx, "АКПП", "ATF")} ${it.roundToInt()}°") }
             }
-            val hudStr = parts.joinToString("  •  ")
-            val ts = if (isPhone) 20f else max(16f, min(area.height() * 0.046f, 24f))
-            headerPaint.textAlign = Paint.Align.LEFT
-            headerPaint.textSize = ts
-            val tw = headerPaint.measureText(hudStr)
-            val pill = RectF(area.left + pad, area.top + pad * 0.7f, area.left + pad + tw + ts * 1.4f, area.top + pad * 0.7f + ts * 1.85f)
-            cardPaint.color = 0xB806080C.toInt()
-            canvas.drawRoundRect(pill, ts * 0.5f, ts * 0.5f, cardPaint)
-            borderPaint.color = 0x44FFFFFF.toInt()
-            borderPaint.strokeWidth = 1.5f
-            canvas.drawRoundRect(pill, ts * 0.5f, ts * 0.5f, borderPaint)
-            headerPaint.color = 0xFFFFFFFF.toInt()
-            val ty = pill.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
-            canvas.drawText(hudStr, pill.left + ts * 0.7f, ty, headerPaint)
+            if (parts.isNotEmpty()) {
+                val hudStr = parts.joinToString("  •  ")
+                val ts = if (isPhone) 20f else max(16f, min(area.height() * 0.044f, 23f))
+                headerPaint.textAlign = Paint.Align.CENTER
+                headerPaint.textSize = ts
+                val tw = headerPaint.measureText(hudStr)
+                val pillW = min(tw + ts * 1.4f, area.width() - pad * 2f)
+                val pillH = ts * 1.75f
+                val pill = RectF(
+                    area.centerX() - pillW / 2f,
+                    area.bottom - pad * 0.65f - pillH,
+                    area.centerX() + pillW / 2f,
+                    area.bottom - pad * 0.65f
+                )
+                hudTop = pill.top
+                hudDrawn = true
+                cardPaint.color = 0xBA06080C.toInt()
+                canvas.drawRoundRect(pill, pillH * 0.45f, pillH * 0.45f, cardPaint)
+                borderPaint.color = 0x44FFFFFF.toInt()
+                borderPaint.strokeWidth = 1.5f
+                canvas.drawRoundRect(pill, pillH * 0.45f, pillH * 0.45f, borderPaint)
+                headerPaint.color = 0xFFFFFFFF.toInt()
+                val ty = pill.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+                canvas.drawText(hudStr, pill.centerX(), ty, headerPaint)
+                headerPaint.textAlign = Paint.Align.LEFT
+            }
         }
 
         // Overheat / overboost warning badge even during video!
@@ -273,36 +287,90 @@ class DashRenderer(private val ctx: Context) {
         }
 
         if (showBanner) {
-            val title = VideoEngine.currentTitle.ifBlank {
-                if (VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.IPTV) "IPTV" else "VIDEO"
-            }
-            val sub = if (VideoEngine.isBuffering) {
+            val isIptv = VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.IPTV
+            val baseTitle = VideoEngine.currentTitle.ifBlank { if (isIptv) "IPTV" else "VIDEO" }
+            val isFav = isIptv && Prefs.isFavoriteIptv(ctx, VideoEngine.currentUrl)
+            val chNum = if (isIptv && VideoEngine.activeChannelIndex >= 0) "#${VideoEngine.activeChannelIndex + 1}  " else ""
+            val favMark = if (isFav) "★ " else ""
+            val bannerTitle = "$chNum$favMark$baseTitle"
+
+            val subLeft = if (VideoEngine.isBuffering) {
                 S.t(ctx, "Буферизация...", "Buffering...")
             } else {
                 VideoEngine.currentSubtitle
             }
-            val bannerH = max(54f, min(area.height() * 0.16f, 82f))
-            val bannerW = min(area.width() - pad * 2f, 620f)
-            val banner = RectF(area.left + pad, area.bottom - pad - bannerH, area.left + pad + bannerW, area.bottom - pad)
-            cardPaint.color = 0xCC06080C.toInt()
+            val nextChName = if (isIptv) VideoEngine.getNextIptvChannelName(ctx) else ""
+            val qualityBadge = if (!isIptv) VideoEngine.currentQualityLabel else ""
+
+            val bannerH = max(58f, min(area.height() * 0.165f, 88f))
+            val bannerW = min(area.width() - pad * 2f, 680f)
+            val bannerBot = if (hudDrawn) hudTop - pad * 0.42f else area.bottom - pad * 0.65f
+            val banner = RectF(
+                area.centerX() - bannerW / 2f,
+                bannerBot - bannerH,
+                area.centerX() + bannerW / 2f,
+                bannerBot
+            )
+            cardPaint.color = 0xDC06090F.toInt()
             canvas.drawRoundRect(banner, 14f, 14f, cardPaint)
-            borderPaint.color = 0x5500A8E8.toInt()
-            borderPaint.strokeWidth = 1.5f
+            borderPaint.color = if (isFav) 0x88F59E0B.toInt() else 0x6600A8E8.toInt()
+            borderPaint.strokeWidth = 2f
             canvas.drawRoundRect(banner, 14f, 14f, borderPaint)
+
+            var rightReserve = 18f
+            if (qualityBadge.isNotBlank()) {
+                val qp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = max(12f, bannerH * 0.21f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    color = 0xFFFFFFFF.toInt()
+                    textAlign = Paint.Align.CENTER
+                }
+                val qw = qp.measureText(qualityBadge) + 20f
+                val qh = bannerH * 0.36f
+                val qRect = RectF(
+                    banner.right - 14f - qw,
+                    banner.top + bannerH * 0.16f,
+                    banner.right - 14f,
+                    banner.top + bannerH * 0.16f + qh
+                )
+                cardPaint.color = 0xFF0070FF.toInt()
+                canvas.drawRoundRect(qRect, 8f, 8f, cardPaint)
+                val qy = qRect.centerY() - (qp.descent() + qp.ascent()) / 2f
+                canvas.drawText(qualityBadge, qRect.centerX(), qy, qp)
+                rightReserve = qw + 26f
+            }
 
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = max(16f, bannerH * 0.30f)
                 color = 0xFFFFFFFF.toInt()
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             }
-            val tStr = TextUtils.ellipsize(title, tp, banner.width() - 32f, TextUtils.TruncateAt.END).toString()
+            val tStr = TextUtils.ellipsize(bannerTitle, tp, banner.width() - 20f - rightReserve, TextUtils.TruncateAt.END).toString()
             canvas.drawText(tStr, banner.left + 16f, banner.top + bannerH * 0.44f, tp)
 
-            tp.textSize = max(12f, bannerH * 0.22f)
-            tp.color = 0xFF9FB0C7.toInt()
-            tp.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            val sStr = TextUtils.ellipsize(sub, tp, banner.width() - 32f, TextUtils.TruncateAt.END).toString()
-            canvas.drawText(sStr, banner.left + 16f, banner.top + bannerH * 0.78f, tp)
+            val subSize = max(12f, bannerH * 0.22f)
+            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = subSize
+                color = 0xFF9FB0C7.toInt()
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+            var subRightW = 0f
+            if (nextChName.isNotBlank()) {
+                val nextTxt = TextUtils.ellipsize(
+                    "${S.t(ctx, "След:", "Next:")} $nextChName",
+                    subPaint,
+                    banner.width() * 0.46f,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                subPaint.textAlign = Paint.Align.RIGHT
+                subPaint.color = 0xFF38BDF8.toInt()
+                canvas.drawText(nextTxt, banner.right - 16f, banner.top + bannerH * 0.78f, subPaint)
+                subRightW = subPaint.measureText(nextTxt) + 18f
+                subPaint.textAlign = Paint.Align.LEFT
+                subPaint.color = 0xFF9FB0C7.toInt()
+            }
+            val sStr = TextUtils.ellipsize(subLeft, subPaint, banner.width() - 32f - subRightW, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(sStr, banner.left + 16f, banner.top + bannerH * 0.78f, subPaint)
         }
     }
 

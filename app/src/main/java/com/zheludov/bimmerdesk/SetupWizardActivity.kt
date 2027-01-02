@@ -480,6 +480,22 @@ class SetupWizardActivity : Activity() {
             )
         )
 
+        addSectionLabel(S.t(this, "Режим экрана", "Screen Mode"))
+        val curMode = Prefs.getDashMode(this)
+        DashMode.values().forEach { mode ->
+            val mSub = when (mode) {
+                DashMode.TELEMETRY -> S.t(this, "Сетка датчиков OBD-II + плеер и погода", "OBD-II gauge grid + player & weather")
+                DashMode.LOUNGE -> S.t(this, "Минималистичные часы, дата и погода", "Clean clock, date & weather")
+                DashMode.SPORT_DRAG -> S.t(this, "Shift-Light, передача ZF 8HP и таймер 0–100 / 100–200", "Shift-Light, ZF 8HP gear & 0–100 / 100–200 timer")
+                DashMode.DYNO -> S.t(this, "G-Force радар, BMW Sport Л.С./Нм и график наддува", "G-Force radar, BMW Sport HP/Nm & boost sparkline")
+                DashMode.VIDEO -> S.t(this, "YouTube, IPTV-плейлисты и локальные видео", "YouTube, IPTV playlists & local videos")
+            }
+            addSelectCard(S.modeTitle(this, mode), mSub, mode == curMode) {
+                Prefs.setDashMode(this, mode)
+                renderStep()
+            }
+        }
+
         addSectionLabel(S.t(this, "Стиль дизайна", "Design Style"))
         val curStyle = Prefs.getStyle(this)
         DashStyle.values().forEach { st ->
@@ -487,6 +503,8 @@ class SetupWizardActivity : Activity() {
                 DashStyle.STANDARD -> S.t(this, "Карточки, дуги и шкалы с засечкой пика", "Framed cards, arcs & peak gauge notch")
                 DashStyle.MINIMAL -> S.t(this, "Открытые неоновые кольца без рамок", "Frameless neon rings & clean layout")
                 DashStyle.CONTRAST -> S.t(this, "Чёткие шкалы в стиле BMW Sport без размытия — максимум резкости в AA", "Crisp BMW Sport-style dials without blur — maximum sharpness in AA")
+                DashStyle.SPORT_DIALS -> S.t(this, "Круглые аналого-цифровые шкалы со стрелкой (BMW / Porsche)", "Analog-digital circular dials with needle (BMW / Porsche)")
+                DashStyle.PRO_BARS -> S.t(this, "Широкие полосы с MIN/MAX за поездку (Audi / Car Scanner Pro)", "Wide segmented bars with trip MIN/MAX (Audi / Car Scanner Pro)")
             }
             addSelectCard(S.styleTitle(this, st), sub, st == curStyle) {
                 Prefs.setStyle(this, st)
@@ -772,6 +790,7 @@ class SetupWizardActivity : Activity() {
         }
         line(S.t(this, "Профиль", "Profile"), S.profileTitle(this, Prefs.getCarProfile(this)))
         line(S.t(this, "Адаптер", "Adapter"), adapter)
+        line(S.t(this, "Режим экрана", "Screen Mode"), S.modeTitle(this, Prefs.getDashMode(this)))
         line(S.t(this, "Стиль и тема", "Style & Theme"), "${S.styleTitle(this, Prefs.getStyle(this))} • ${S.themeTitle(this, Prefs.getTheme(this))} • ${grid}×${grid}")
         line(S.t(this, "Ориентация", "Orientation"), orientationLabel(Prefs.getPhoneOrientation(this)))
         line(S.t(this, "Шкала наддува", "Boost Scale"), String.format(Locale.US, "до %.1f bar", Prefs.getBoostMaxBar(this)))
