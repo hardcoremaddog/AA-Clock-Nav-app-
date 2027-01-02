@@ -23,6 +23,17 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Restore debug signing keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > debug.keystore
+            echo "Restored debug.keystore ($(wc -c < debug.keystore) bytes)"
+          else
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret is not set; APK will be signed with a random debug key."
+          fi
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
@@ -31,3 +42,7 @@ jobs:
         with:
           name: BimmerDesk-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f debug.keystore
