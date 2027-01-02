@@ -3,6 +3,35 @@
 All notable changes to **BimmerDesk** will be documented in this file.
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2027-01-02
+
+### Added
+- **Operating Modes (`DashMode`):** Five dedicated modes — **Telemetry**, **Clock**, **Sport / Drag**, **G-Force / Power**, and **Video / TV** — switchable with a single tap from the head unit, smartphone, Settings, or Setup Wizard.
+- **Sport / Drag Mode (`SportDragRenderer`, `DragRaceManager`):** 24-segment Shift-Light bar (configurable `4600–7400 RPM`), calculated transmission gear (`D1–D8`), thermal warm-up readiness indicator, `0–100` / `100–200 km/h` acceleration timer with sub-sample linear interpolation, persistent personal bests, and Demo launch simulation.
+- **G-Force / Power Mode (`DynoRenderer`, `GForceManager`):** Real-time accelerometer G-Force radar with 18-point trail, 4-axis peak hold, tap-to-zero calibration, automatic idle stop, estimated horsepower/torque (`MAF` or `Boost + RPM + Load`), 20-segment peak-hold bars, and live boost/power sparkline.
+- **Video / TV Mode (`VideoEngine`, `GlSurfaceCompositor`, `IptvRepository`, `YouTubeResolver`, `YouTubeChunkedDataSource`, `ShareReceiverActivity`):** Media3 ExoPlayer 1.4.1 composited via EGL14 / OpenGL ES 2.0 onto Android Auto and smartphone surfaces with IPTV (`M3U`/`M3U8` multi-playlist manager, groups, favorites, recent history, Smart-TV OSD banner), YouTube playback via Android Share (`ACTION_SEND`) with selectable quality (`Auto / 360p / 480p / 720p / 1080p`), local video playback (`Movies/BimmerDesk`), explicit Fit / Fill (Crop) scaling toggle, and optional bottom-center telemetry mini-HUD.
+- **High-Contrast Layout Style (`DashStyle.CONTRAST`):** Decoupled 240° dial layout optimized for crisp readability under Android Auto H.264 4:2:0 video compression, alongside **Standard** and **Minimalism**.
+- **Android Auto Dual-Bar Ergonomics:** Top `ActionStrip` (contextual actions, one-tap mode cycle, Settings) paired with side `MapActionStrip` (icon-only playback controls and IPTV favorite toggle) and paginated channel lists safe for 800+ channels.
+- **OBD-II Diagnostics & Sensor Expansion:** Read (`Mode 03`/`07`) and clear (`Mode 04`) fault codes with confirmation dialog; 6 new built-in parameters (`STFT`, `LTFT`, `ABS_LOAD`, `PEDAL`, `EGT`, calculated `GEAR`) bringing total built-in sensors to 30; automatic OBD-II/UDS sensor discovery and persistent Last-Connected-Car Demo profile.
+- **Voice Alerts (`VoiceAlertManager`):** Optional bilingual (`RU / EN`) cooldown-protected TTS alerts for warm-up readiness, oil/coolant/transmission overheat, overboost, and drag finish times.
+- **Clock & Weather Standby Screen:** Automatic clean standby dashboard when OBD is disconnected or in Clock mode.
+- **Project Infrastructure:** Gradle 8.7 wrapper, Windows deployment script (`tools/deploy.ps1`), and persistent debug keystore restoration in GitHub Actions (`DEBUG_KEYSTORE_BASE64`).
+
+### Changed
+- Rebranded repository, package (`com.zheludov.bimmerdesk`), preferences (`bimmerdesk_prefs`), and documentation to **BimmerDesk**.
+- Simplified layout styles to **Standard**, **Minimalism**, and **Contrast**.
+- Standardized UI copy and sensor labels across smartphone and Android Auto interfaces in Russian and English.
+- Stopped Video / TV playback automatically when switching to any other operating mode.
+- Updated `README.md` and `README.ru.md` with comprehensive product documentation.
+
+### Fixed
+- Clamped boost pressure display to `>= 0.00 bar` and removed the leading `+` sign.
+- Fixed single-tap mode cycling off the Clock screen when OBD is disconnected and Demo Mode is off (skipped duplicate standby step).
+- Fixed Android Auto crash on large (800+ channel) IPTV lists by switching pagination buttons to icon-only actions and clamping template list limits and stack depth.
+- Deduplicated channel list button between `ActionStrip` and `MapActionStrip` and synced YouTube quality action updates.
+- Resolved YouTube HTTP 403 errors on standard videos via chunked byte-range loading, fallback client queue, and stream probing.
+- Fixed OBD-II sensor scanner 3-character header handling, multi-ECU bitmask merging, and initial query timeout.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added
