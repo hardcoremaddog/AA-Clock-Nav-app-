@@ -248,8 +248,7 @@ class DashboardActivity : Activity() {
         controlsBar.addView(qualityBtn)
         controlsBar.addView(modeBtn)
         controlsBar.addView(circleActionBtn(R.drawable.ic_aa_settings, last = true) { openSettings() })
-        val dm = resources.displayMetrics
-        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
+        updateControlsForOrientation()
 
         root.addView(controlsBar)
 
@@ -298,8 +297,7 @@ class DashboardActivity : Activity() {
             VideoEngine.ensureModeReady(this, resumeMode)
         }
         updatePlayIcon()
-        val dm = resources.displayMetrics
-        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
+        updateControlsForOrientation()
         mainHandler.removeCallbacks(ticker)
         mainHandler.post(ticker)
         dashView.invalidate()
@@ -395,8 +393,7 @@ class DashboardActivity : Activity() {
     }
 
     private fun refreshPlayerControlsVisibility() {
-        val dm = resources.displayMetrics
-        updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
+        updateControlsForOrientation()
     }
 
     override fun onPause() {
@@ -429,7 +426,7 @@ class DashboardActivity : Activity() {
         })
     }
 
-    private fun updateControlsForOrientation(isPortrait: Boolean) {
+    private fun updateControlsForOrientation() {
         val mode = Prefs.getDashMode(this)
         val media = MediaManager.getState(this)
         val showTracks = mode == DashMode.VIDEO ||
@@ -511,7 +508,7 @@ class DashboardActivity : Activity() {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w > 0 && h > 0) {
                 post {
-                    updateControlsForOrientation(h > w)
+                    updateControlsForOrientation()
                     applyVideoFitTransform()
                 }
             }

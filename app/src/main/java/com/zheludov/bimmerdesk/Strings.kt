@@ -10,9 +10,9 @@ object S {
 
     fun themeTitle(ctx: Context, theme: DashTheme): String = when (theme) {
         DashTheme.TRICOLOR -> t(ctx, "Триколор", "Motorsport")
-        DashTheme.STRICT_BW -> t(ctx, "Строгий Ч/Б", "Monochrome")
-        DashTheme.AMBER -> t(ctx, "Амбер", "Classic Amber")
-        DashTheme.SPORT_BLUE -> t(ctx, "Спорт Синий", "Sport Blue")
+        DashTheme.STRICT_BW -> t(ctx, "Монохром", "Monochrome")
+        DashTheme.AMBER -> t(ctx, "Янтарь", "Classic Amber")
+        DashTheme.SPORT_BLUE -> t(ctx, "Синий спорт", "Sport Blue")
     }
 
     fun styleTitle(ctx: Context, style: DashStyle): String = when (style) {
@@ -20,14 +20,14 @@ object S {
         DashStyle.MINIMAL -> t(ctx, "Минимализм", "Minimalism")
         DashStyle.CONTRAST -> t(ctx, "Контрастный", "Contrast")
         DashStyle.SPORT_DIALS -> t(ctx, "Спорт-шкалы", "Sport Dials")
-        DashStyle.PRO_BARS -> t(ctx, "Pro-Шкалы", "Pro Bars")
+        DashStyle.PRO_BARS -> t(ctx, "Линейные шкалы", "Linear Bars")
     }
 
     fun modeTitle(ctx: Context, mode: DashMode): String = when (mode) {
         DashMode.TELEMETRY -> t(ctx, "Телеметрия", "Telemetry")
-        DashMode.LOUNGE -> t(ctx, "Лаунж (часы)", "Lounge (Clock)")
-        DashMode.SPORT_DRAG -> t(ctx, "Спорт / Драг", "Sport / Drag")
-        DashMode.DYNO -> t(ctx, "G-Метр / Дино", "G-Force / Dyno")
+        DashMode.LOUNGE -> t(ctx, "Часы", "Clock")
+        DashMode.SPORT_DRAG -> t(ctx, "Спорт / Разгон", "Sport / Drag")
+        DashMode.DYNO -> t(ctx, "G-Метр / Мощность", "G-Force / Power")
         DashMode.VIDEO -> t(ctx, "Видео / ТВ", "Video / TV")
     }
 

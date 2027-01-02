@@ -29,13 +29,6 @@ object IptvPlaylistManagerDialog {
             setBackgroundColor(Color.parseColor("#0B0F17"))
         }
 
-        val infoTv = TextView(activity).apply {
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, dp(8))
-        }
-        root.addView(infoTv)
-
         val listView = ListView(activity).apply {
             divider = ColorDrawable(Color.parseColor("#1E293B"))
             dividerHeight = dp(1)
@@ -89,7 +82,7 @@ object IptvPlaylistManagerDialog {
             built.add(
                 Entry(
                     title = (if (active.isBlank()) "✓ " else "") + S.t(activity, "Все плейлисты", "All Playlists"),
-                    subtitle = S.t(activity, "Всего каналов: ${all.size}", "Total channels: ${all.size}"),
+                    subtitle = S.t(activity, "Каналов: ${all.size}", "Channels: ${all.size}"),
                     playlistName = "",
                     url = null,
                     isAll = true
@@ -99,7 +92,7 @@ object IptvPlaylistManagerDialog {
                 built.add(
                     Entry(
                         title = (if (active == name) "✓ " else "") + name,
-                        subtitle = S.t(activity, "Каналов: $cnt • ${url.take(40)}", "Channels: $cnt • ${url.take(40)}"),
+                        subtitle = S.t(activity, "Каналов: $cnt", "Channels: $cnt"),
                         playlistName = name,
                         url = url
                     )
@@ -109,18 +102,13 @@ object IptvPlaylistManagerDialog {
                 built.add(
                     Entry(
                         title = (if (active == IptvRepository.DEMO_PLAYLIST_NAME) "✓ " else "") + IptvRepository.DEMO_PLAYLIST_NAME,
-                        subtitle = S.t(activity, "Тестовых каналов: $demoCount", "Demo channels: $demoCount"),
+                        subtitle = S.t(activity, "Каналов: $demoCount", "Channels: $demoCount"),
                         playlistName = IptvRepository.DEMO_PLAYLIST_NAME,
                         url = null
                     )
                 )
             }
             entries = built
-            infoTv.text = S.t(
-                activity,
-                "Нажмите на плейлист, чтобы выбрать активным, обновить, переименовать или удалить",
-                "Tap a playlist to activate, refresh, rename, or delete"
-            )
             adapter.clear()
             adapter.addAll(entries)
             adapter.notifyDataSetChanged()
@@ -148,16 +136,16 @@ object IptvPlaylistManagerDialog {
         }
 
         btnRow.addView(
-            actionBtn(S.t(activity, "+ Добавить M3U URL", "+ Add M3U URL")) {
+            actionBtn(S.t(activity, "Добавить M3U", "Add M3U")) {
                 showAddDialog(activity) { reload() }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) }
             }
         )
         btnRow.addView(
-            actionBtn(S.t(activity, "+ Тестовые HLS", "+ Demo HLS")) {
+            actionBtn(S.t(activity, "Демо-потоки", "Demo Streams")) {
                 val total = IptvRepository.addDemoChannels(activity)
-                Toast.makeText(activity, S.t(activity, "Добавлены тестовые HLS! Всего: $total", "Demo HLS added! Total: $total"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, S.t(activity, "Каналов: $total", "Channels: $total"), Toast.LENGTH_SHORT).show()
                 reload()
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) }
@@ -168,7 +156,7 @@ object IptvPlaylistManagerDialog {
         reload()
 
         AlertDialog.Builder(activity)
-            .setTitle(S.t(activity, "Менеджер плейлистов M3U", "M3U Playlist Manager"))
+            .setTitle(S.t(activity, "Плейлисты M3U", "M3U Playlists"))
             .setView(root)
             .setNegativeButton(S.t(activity, "Закрыть", "Close"), null)
             .show()

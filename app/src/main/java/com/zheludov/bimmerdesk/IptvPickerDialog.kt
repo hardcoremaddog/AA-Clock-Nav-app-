@@ -127,14 +127,6 @@ object IptvPickerDialog {
         }
         root.addView(groupBtn)
 
-        val hintTv = TextView(activity).apply {
-            text = S.t(activity, "Долгий тап по каналу — добавить/убрать ★", "Long-press a channel to toggle ★ favorite")
-            setTextColor(Color.parseColor("#64748B"))
-            textSize = 11f
-            setPadding(0, dp(6), 0, dp(2))
-        }
-        root.addView(hintTv)
-
         val emptyTv = TextView(activity).apply {
             text = S.t(activity, "Ничего не найдено", "Nothing found")
             setTextColor(Color.parseColor("#64748B"))

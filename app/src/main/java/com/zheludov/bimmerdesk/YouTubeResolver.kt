@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
 
 data class YtQualityOption(
     val height: Int,
@@ -32,14 +33,24 @@ data class ResolvedVideo(
 
 object YouTubeResolver {
     private const val TAG = "BimmerVideo"
+    private const val ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    private const val VISITOR_TTL_MS = 12L * 3600L * 1000L
+    private const val VISIONOS_UA =
+        "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)"
+
+    private val secureRandom = SecureRandom()
 
     @Volatile var lastError: String = ""
+    @Volatile private var cachedVisitorData: String = ""
+    @Volatile private var cachedVisitorAtMs: Long = 0L
 
     private data class YtClient(
         val name: String,
         val version: String,
         val idNum: String,
         val ua: String,
+        val useVisitorData: Boolean = false,
+        val sendGapisFormatVersion: Boolean = false,
         val extra: (JSONObject) -> Unit
     )
 
@@ -47,6 +58,106 @@ object YouTubeResolver {
     private val ytIdPatterns = listOf(
         Regex("""(?:youtube\.com/watch\?.*v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/live/|youtube\.com/embed/)([A-Za-z0-9_-]{11})""")
     )
+
+    private fun randomId(len: Int): String {
+        val sb = StringBuilder(len)
+        repeat(len) {
+            sb.append(ID_ALPHABET[secureRandom.nextInt(ID_ALPHABET.length)])
+        }
+        return sb.toString()
+    }
+
+    private fun appendCpn(url: String, cpn: String): String {
+        if (cpn.isBlank() || !url.contains("googlevideo.com") || url.contains("cpn=")) return url
+        return if (url.contains('?')) "$url&cpn=$cpn" else "$url?cpn=$cpn"
+    }
+
+    private fun visionOsClientJson(): JSONObject = JSONObject()
+        .put("clientName", "VISIONOS")
+        .put("clientVersion", "1.04")
+        .put("clientScreen", "WATCH")
+        .put("platform", "MOBILE")
+        .put("deviceMake", "Apple")
+        .put("deviceModel", "RealityDevice17,1")
+        .put("osName", "visionOS")
+        .put("osVersion", "26.6.0.23O770")
+        .put("hl", "en")
+        .put("gl", "US")
+        .put("utcOffsetMinutes", 0)
+
+    private fun getOrFetchVisitorData(forceRefresh: Boolean): String? {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cachedVisitorData.isNotBlank() && now - cachedVisitorAtMs < VISITOR_TTL_MS) {
+            return cachedVisitorData
+        }
+        return try {
+            val payload = JSONObject()
+                .put("context", JSONObject().put("client", visionOsClientJson()))
+            val conn = (URL("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", VISIONOS_UA)
+                setRequestProperty("X-Goog-Api-Format-Version", "2")
+            }
+            val body = try {
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode !in 200..299) {
+                    Log.w(TAG, "visitor_id HTTP ${conn.responseCode}")
+                    return null
+                }
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+            val vd = JSONObject(body)
+                .optJSONObject("responseContext")
+                ?.optString("visitorData", "")
+                .orEmpty()
+            if (vd.isNotBlank()) {
+                cachedVisitorData = vd
+                cachedVisitorAtMs = now
+                vd
+            } else null
+        } catch (e: Exception) {
+            Log.w(TAG, "visitor_id failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun invalidateVisitorData() {
+        cachedVisitorData = ""
+        cachedVisitorAtMs = 0L
+    }
+
+    private fun probeStreamUrl(urlStr: String, userAgent: String): Int {
+        val isHls = urlStr.lowercase().let {
+            it.contains(".m3u8") || it.contains("/manifest/hls") || it.contains("format=m3u8")
+        }
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 5000
+            readTimeout = 5000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", userAgent)
+            if (!isHls) {
+                setRequestProperty("Range", "bytes=0-1023")
+            }
+        }
+        return try {
+            val code = conn.responseCode
+            try { conn.inputStream?.close() } catch (_: Exception) {}
+            try { conn.errorStream?.close() } catch (_: Exception) {}
+            code
+        } catch (e: Exception) {
+            Log.w(TAG, "probe failed: ${e.message}")
+            -1
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     fun extractUrl(sharedText: String): String? =
         urlRegex.find(sharedText)?.value?.trimEnd('.', ',', ';', ')', ']')
@@ -87,61 +198,127 @@ object YouTubeResolver {
 
         val clients = listOf(
             YtClient(
+                name = "VISIONOS",
+                version = "1.04",
+                idNum = "101",
+                ua = VISIONOS_UA,
+                useVisitorData = true,
+                sendGapisFormatVersion = true
+            ) { c ->
+                c.put("clientScreen", "WATCH")
+                c.put("platform", "MOBILE")
+                c.put("deviceMake", "Apple")
+                c.put("deviceModel", "RealityDevice17,1")
+                c.put("osName", "visionOS")
+                c.put("osVersion", "26.6.0.23O770")
+                c.put("hl", "en")
+                c.put("gl", "US")
+                c.put("utcOffsetMinutes", 0)
+            },
+            YtClient(
+                name = "IOS",
+                version = "21.26.4",
+                idNum = "5",
+                ua = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_7_2 like Mac OS X; en_US)",
+                sendGapisFormatVersion = true
+            ) { c ->
+                c.put("deviceMake", "Apple")
+                c.put("deviceModel", "iPhone16,2")
+                c.put("osName", "iOS")
+                c.put("osVersion", "18.7.2.22H124")
+                c.put("hl", "en")
+                c.put("gl", "US")
+            },
+            YtClient(
                 name = "ANDROID_VR",
-                version = "1.62.27",
+                version = "1.65.10",
                 idNum = "28",
-                ua = "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+                ua = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
             ) { c ->
                 c.put("deviceMake", "Oculus")
                 c.put("deviceModel", "Quest 3")
                 c.put("androidSdkVersion", 32)
                 c.put("osName", "Android")
                 c.put("osVersion", "12L")
-            },
-            YtClient(
-                name = "IOS",
-                version = "20.10.4",
-                idNum = "5",
-                ua = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-            ) { c ->
-                c.put("deviceMake", "Apple")
-                c.put("deviceModel", "iPhone16,2")
-                c.put("osName", "iPhone")
-                c.put("osVersion", "18.3.2.22D82")
-            },
-            YtClient(
-                name = "ANDROID",
-                version = "20.10.38",
-                idNum = "3",
-                ua = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
-            ) { c ->
-                c.put("androidSdkVersion", 34)
-                c.put("osName", "Android")
-                c.put("osVersion", "14")
+                c.put("hl", "en")
+                c.put("gl", "US")
             }
         )
 
-        val collected = mutableListOf<ResolvedVideo>()
-        var workingClients = 0
+        val fallbackCollected = mutableListOf<ResolvedVideo>()
         val errors = mutableListOf<String>()
+
         for (client in clients) {
-            try {
-                val (res, err) = queryInnerTube(videoId, client, url, preferredHeight)
-                if (res.isNotEmpty()) {
-                    collected.addAll(res)
-                    workingClients++
-                    if (workingClients >= 2) break
-                } else if (err != null) {
+            val maxAttempts = if (client.useVisitorData) 3 else 1
+            for (attempt in 1..maxAttempts) {
+                try {
+                    val visitor = if (client.useVisitorData) {
+                        getOrFetchVisitorData(forceRefresh = attempt > 1)
+                    } else null
+                    val (res, err) = queryInnerTube(videoId, client, url, preferredHeight, visitor)
+                    if (res.isEmpty()) {
+                        if (err != null) errors.add(err)
+                        if (client.useVisitorData && attempt < maxAttempts) {
+                            invalidateVisitorData()
+                            continue
+                        }
+                        break
+                    }
+
+                    val passing = mutableListOf<ResolvedVideo>()
+                    val failed = mutableListOf<ResolvedVideo>()
+                    var saw403 = false
+                    for (cand in res) {
+                        val ua = cand.userAgent ?: client.ua
+                        val vCode = probeStreamUrl(cand.streamUrl, ua)
+                        val aCode = cand.audioUrl?.let { probeStreamUrl(it, ua) } ?: 206
+                        val ok = (vCode == 200 || vCode == 206) && (aCode == 200 || aCode == 206)
+                        Log.i(TAG, "probe ${client.name}#$attempt v=$vCode a=$aCode q=${cand.qualityLabel} ok=$ok")
+                        if (ok) {
+                            passing.add(cand)
+                        } else {
+                            if (vCode == 403 || aCode == 403) saw403 = true
+                            failed.add(cand)
+                        }
+                        if (passing.isNotEmpty()) break
+                    }
+
+                    if (passing.isNotEmpty()) {
+                        val ordered = (passing + failed + fallbackCollected)
+                            .distinctBy { it.streamUrl to it.audioUrl }
+                        val bestQualities = ordered.maxByOrNull { it.qualities.size }?.qualities.orEmpty()
+                        return if (bestQualities.isNotEmpty()) {
+                            ordered.map { if (it.qualities.isEmpty()) it.copy(qualities = bestQualities) else it }
+                        } else ordered
+                    }
+
+                    fallbackCollected.addAll(res)
+                    if (saw403) {
+                        errors.add("${client.name}#$attempt: HTTP 403")
+                        if (client.useVisitorData && attempt < maxAttempts) {
+                            invalidateVisitorData()
+                            continue
+                        }
+                    } else {
+                        errors.add("${client.name}#$attempt: stream probe failed")
+                    }
+                    break
+                } catch (e: Exception) {
+                    val err = "${client.name}: ${e.javaClass.simpleName} ${e.message}"
                     errors.add(err)
+                    Log.w(TAG, "InnerTube ${client.name} failed for $videoId: $err", e)
+                    if (client.useVisitorData && attempt < maxAttempts) {
+                        invalidateVisitorData()
+                        continue
+                    }
+                    break
                 }
-            } catch (e: Exception) {
-                val err = "${client.name}: ${e.javaClass.simpleName} ${e.message}"
-                errors.add(err)
-                Log.w(TAG, "InnerTube ${client.name} failed for $videoId: $err", e)
             }
         }
-        val deduped = collected.distinctBy { it.streamUrl to it.audioUrl }
+
+        val deduped = fallbackCollected.distinctBy { it.streamUrl to it.audioUrl }
         if (deduped.isNotEmpty()) {
+            Log.w(TAG, "No probe-passing YouTube candidate for $videoId (${errors.joinToString(" | ")}), returning ${deduped.size} fallback(s)")
             val bestQualities = deduped.maxByOrNull { it.qualities.size }?.qualities.orEmpty()
             return if (bestQualities.isNotEmpty()) {
                 deduped.map { if (it.qualities.isEmpty()) it.copy(qualities = bestQualities) else it }
@@ -155,22 +332,41 @@ object YouTubeResolver {
         videoId: String,
         client: YtClient,
         originalUrl: String,
-        preferredHeight: Int = 0
+        preferredHeight: Int = 0,
+        visitorData: String? = null
     ): Pair<List<ResolvedVideo>, String?> {
-        val endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
+        val cpn = randomId(16)
+        val endpoint = if (client.useVisitorData) {
+            "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false&t=${randomId(12)}&id=$videoId"
+        } else {
+            "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false"
+        }
+
         val clientObj = JSONObject()
             .put("clientName", client.name)
             .put("clientVersion", client.version)
-            .put("hl", "ru")
-            .put("gl", "RU")
         client.extra(clientObj)
+        if (!visitorData.isNullOrBlank()) {
+            clientObj.put("visitorData", visitorData)
+        }
 
-        // Do NOT include thirdParty.embedUrl — ANDROID client rejects it with HTTP 400.
+        val contextObj = JSONObject().put("client", clientObj)
+        if (client.useVisitorData) {
+            contextObj.put(
+                "request",
+                JSONObject()
+                    .put("internalExperimentFlags", JSONArray())
+                    .put("useSsl", true)
+            )
+            contextObj.put("user", JSONObject().put("lockedSafetyMode", false))
+        }
+
         val payload = JSONObject()
             .put("videoId", videoId)
+            .put("cpn", cpn)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .put("context", JSONObject().put("client", clientObj))
+            .put("context", contextObj)
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -179,9 +375,9 @@ object YouTubeResolver {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("User-Agent", client.ua)
-            setRequestProperty("X-YouTube-Client-Name", client.idNum)
-            setRequestProperty("X-YouTube-Client-Version", client.version)
-            setRequestProperty("Origin", "https://www.youtube.com")
+            if (client.sendGapisFormatVersion) {
+                setRequestProperty("X-Goog-Api-Format-Version", "2")
+            }
         }
         val body = try {
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -228,10 +424,11 @@ object YouTubeResolver {
             var bestHeight = -1
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
-                val url = f.optString("url", "")
-                if (url.isBlank()) continue
+                val rawUrl = f.optString("url", "")
+                if (rawUrl.isBlank()) continue
                 val mime = f.optString("mimeType", "")
                 if (!mime.startsWith("video/mp4")) continue
+                val url = appendCpn(rawUrl, cpn)
                 val h = f.optInt("height", 0)
                 if (h in 144..1080) muxedByHeight[h] = url
                 if (h >= bestHeight) {
@@ -254,8 +451,9 @@ object YouTubeResolver {
         if (adaptive != null) {
             for (i in 0 until adaptive.length()) {
                 val f = adaptive.optJSONObject(i) ?: continue
-                val url = f.optString("url", "")
-                if (url.isBlank()) continue
+                val rawUrl = f.optString("url", "")
+                if (rawUrl.isBlank()) continue
+                val url = appendCpn(rawUrl, cpn)
                 val mime = f.optString("mimeType", "")
                 if (mime.startsWith("video/mp4")) {
                     val h = f.optInt("height", 0)
@@ -356,7 +554,6 @@ object YouTubeResolver {
         val candidates = if ((isLive || client.name == "IOS") && hlsCandidate != null) {
             listOfNotNull(hlsCandidate, muxedCandidate, adaptiveCandidate)
         } else {
-            // VOD: prefer chosen quality (default Auto 720p), then muxed MP4, then HLS manifest
             listOfNotNull(adaptiveCandidate, muxedCandidate, hlsCandidate)
         }
 

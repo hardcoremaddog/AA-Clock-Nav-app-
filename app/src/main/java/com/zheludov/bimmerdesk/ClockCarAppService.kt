@@ -218,33 +218,13 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                             .setOnClickListener { screenManager.push(YouTubeQualityScreen(carContext)) }
                             .build()
                     )
-                } else {
-                    stripBuilder.addAction(
-                        Action.Builder()
-                            .setIcon(icon(R.drawable.ic_aa_tv_list))
-                            .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
-                            .build()
-                    )
                 }
-                if (kind == VideoEngine.MediaSourceKind.IPTV && VideoEngine.currentUrl.isNotBlank()) {
-                    stripBuilder.addAction(
-                        Action.Builder()
-                            .setIcon(icon(if (curFav) R.drawable.ic_aa_star else R.drawable.ic_aa_star_outline))
-                            .setOnClickListener {
-                                val added = Prefs.toggleFavoriteIptv(carContext, VideoEngine.currentUrl)
-                                CarToast.makeText(
-                                    carContext,
-                                    if (added) S.t(carContext, "★ Добавлено в избранное", "★ Added to favorites")
-                                    else S.t(carContext, "Убрано из избранного", "Removed from favorites"),
-                                    CarToast.LENGTH_SHORT
-                                ).show()
-                                VideoEngine.showBanner(2500L)
-                                syncActionStripIfNeeded()
-                                drawNow()
-                            }
-                            .build()
-                    )
-                }
+                stripBuilder.addAction(
+                    Action.Builder()
+                        .setIcon(icon(R.drawable.ic_aa_tv_list))
+                        .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
+                        .build()
+                )
             }
             DashMode.DYNO -> {
                 stripBuilder
@@ -269,7 +249,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                                 GForceManager.resetPeaks()
                                 CarToast.makeText(
                                     carContext,
-                                    S.t(carContext, "Пики G-метра и Дино сброшены", "G-Force & Dyno peaks reset"),
+                                    S.t(carContext, "Пики сброшены", "Peaks reset"),
                                     CarToast.LENGTH_SHORT
                                 ).show()
                                 drawNow()
@@ -320,10 +300,10 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             )
             .build()
 
-        // Side MapActionStrip (icon-only, max 4 actions): full media / TV controls!
+        // Side MapActionStrip (icon-only, max 4 actions): playback controls + favorite toggle for IPTV
         val navBuilder = NavigationTemplate.Builder().setActionStrip(strip)
         if (mode == DashMode.VIDEO) {
-            val mapStrip = ActionStrip.Builder()
+            val mapStripBuilder = ActionStrip.Builder()
                 .addAction(
                     Action.Builder()
                         .setIcon(icon(R.drawable.ic_aa_prev))
@@ -342,14 +322,26 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                         .setOnClickListener { VideoEngine.nextAction(carContext) }
                         .build()
                 )
-                .addAction(
+            if (kind == VideoEngine.MediaSourceKind.IPTV && VideoEngine.currentUrl.isNotBlank()) {
+                mapStripBuilder.addAction(
                     Action.Builder()
-                        .setIcon(icon(R.drawable.ic_aa_tv_list))
-                        .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
+                        .setIcon(icon(if (curFav) R.drawable.ic_aa_star else R.drawable.ic_aa_star_outline))
+                        .setOnClickListener {
+                            val added = Prefs.toggleFavoriteIptv(carContext, VideoEngine.currentUrl)
+                            CarToast.makeText(
+                                carContext,
+                                if (added) S.t(carContext, "Добавлено в избранное", "Added to favorites")
+                                else S.t(carContext, "Убрано из избранного", "Removed from favorites"),
+                                CarToast.LENGTH_SHORT
+                            ).show()
+                            VideoEngine.showBanner(2500L)
+                            syncActionStripIfNeeded()
+                            drawNow()
+                        }
                         .build()
                 )
-                .build()
-            navBuilder.setMapActionStrip(mapStrip)
+            }
+            navBuilder.setMapActionStrip(mapStripBuilder.build())
         } else if (showMediaStrip) {
             val mapStrip = ActionStrip.Builder()
                 .addAction(
@@ -490,21 +482,35 @@ class QuickMenuScreen(carContext: CarContext) : Screen(carContext) {
         val mode = Prefs.getDashMode(carContext)
         val gridLabel = if (Prefs.getGridCount(carContext) == 4) "4×4" else "3×3"
         val chCount = IptvRepository.getChannels(carContext).size
-        val videoSub = if (VideoEngine.currentTitle.isNotBlank()) {
-            VideoEngine.currentTitle
-        } else {
-            S.t(carContext, "IPTV: $chCount каналов • История • Локальные", "IPTV: $chCount channels • History • Local")
+        val videoSub = VideoEngine.currentTitle.ifBlank {
+            S.t(carContext, "Каналов IPTV: $chCount", "IPTV channels: $chCount")
         }
         val best0100 = Prefs.getDragBest0100Ms(carContext)
         val sportSub = if (best0100 > 0L) {
             S.t(
                 carContext,
-                "Рекорд 0–100: ${String.format(Locale.US, "%.2f с", best0100 / 1000.0)} • Shift ${Prefs.getShiftLightRpm(carContext)}",
-                "Best 0–100: ${String.format(Locale.US, "%.2f s", best0100 / 1000.0)} • Shift ${Prefs.getShiftLightRpm(carContext)}"
+                "Рекорд 0–100: ${String.format(Locale.US, "%.2f с", best0100 / 1000.0)}",
+                "Best 0–100: ${String.format(Locale.US, "%.2f s", best0100 / 1000.0)}"
             )
         } else {
-            S.t(carContext, "0–100 / 100–200 • Shift ${Prefs.getShiftLightRpm(carContext)} • TTS", "0–100 / 100–200 • Shift ${Prefs.getShiftLightRpm(carContext)} • TTS")
+            S.t(carContext, "Shift-Light: ${Prefs.getShiftLightRpm(carContext)} об/мин", "Shift-Light: ${Prefs.getShiftLightRpm(carContext)} RPM")
         }
+        val ms = MediaManager.getState(carContext)
+        val w = WeatherManager.current
+        val mediaWeatherSub = buildString {
+            if (ms.title.isNotBlank()) append(ms.title.take(28))
+            if (w != null) {
+                if (isNotEmpty()) append(" • ")
+                append("${if (w.tempC > 0) "+" else ""}${w.tempC}°C")
+            }
+        }
+
+        val mediaWeatherRow = Row.Builder()
+            .setTitle(S.t(carContext, "Медиа и Погода", "Media & Weather"))
+            .apply { if (mediaWeatherSub.isNotBlank()) addText(mediaWeatherSub) }
+            .setBrowsable(true)
+            .setOnClickListener { screenManager.push(MediaAndWeatherScreen(carContext)) }
+            .build()
 
         val list = ItemList.Builder()
             .addItem(
@@ -517,7 +523,7 @@ class QuickMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "IPTV / Видео", "IPTV / Video"))
+                    .setTitle(S.t(carContext, "Видео / ТВ", "Video / TV"))
                     .addText(videoSub)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(VideoHubScreen(carContext)) }
@@ -525,24 +531,17 @@ class QuickMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Спорт / Драг", "Sport / Drag"))
+                    .setTitle(S.t(carContext, "Спорт / Разгон", "Sport / Drag"))
                     .addText(sportSub)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(SportDragMenuScreen(carContext)) }
                     .build()
             )
+            .addItem(mediaWeatherRow)
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Медиа и Погода", "Media & Weather"))
-                    .addText(S.t(carContext, "Перемотка, действия плеера, прогноз", "Seek, player actions, weather forecast"))
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(MediaAndWeatherScreen(carContext)) }
-                    .build()
-            )
-            .addItem(
-                Row.Builder()
-                    .setTitle(S.t(carContext, "Настройки дашборда", "Dashboard Settings"))
-                    .addText("${S.profileTitle(carContext, Prefs.getCarProfile(carContext))} • $gridLabel • OBD-II")
+                    .setTitle(S.t(carContext, "Настройки", "Settings"))
+                    .addText("${S.profileTitle(carContext, Prefs.getCarProfile(carContext))} • $gridLabel")
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(DashboardSettingsScreen(carContext)) }
                     .build()
@@ -550,7 +549,7 @@ class QuickMenuScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Управление и меню", "Controls & Menu"))
+            .setTitle(S.t(carContext, "Меню", "Menu"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -592,6 +591,7 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         val channelsCount = IptvRepository.getActiveChannels(carContext).size
+        val activePl = Prefs.getActiveIptvPlaylist(carContext)
         val historyCount = Prefs.getVideoHistory(carContext).size
         val localCount = YouTubeResolver.listLocalVideos(carContext).size
         val hudOn = Prefs.isVideoHudEnabled(carContext)
@@ -601,15 +601,19 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "IPTV каналы ($channelsCount)", "IPTV Channels ($channelsCount)"))
-                    .addText(S.t(carContext, "Избранное, недавние, плейлисты, группы", "Favorites, recent, playlists, groups"))
+                    .addText(activePl.ifBlank { S.t(carContext, "Все плейлисты", "All playlists") })
                     .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(IptvManagerScreen(carContext)) }
+                    .setOnClickListener {
+                        // Replace VideoHubScreen so AA template stack depth never exceeds 5
+                        // when drilling Dash -> Menu -> IptvManager -> Groups -> Channels.
+                        screenManager.push(IptvManagerScreen(carContext))
+                        screenManager.remove(this)
+                    }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "История видео / YouTube ($historyCount)", "Video / YouTube History ($historyCount)"))
-                    .addText(S.t(carContext, "Ссылки, отправленные со смартфона", "Links shared from your phone"))
+                    .setTitle(S.t(carContext, "История видео ($historyCount)", "Video History ($historyCount)"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(VideoHistoryScreen(carContext)) }
                     .build()
@@ -632,13 +636,12 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 } else {
                     Row.Builder()
-                        .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
-                        .addText(S.t(carContext, "4 открытых HD-потока для проверки", "4 public HD test streams"))
+                        .setTitle(S.t(carContext, "Демо-потоки", "Demo Streams"))
                         .setOnClickListener {
                             val total = IptvRepository.addDemoChannels(carContext)
                             CarToast.makeText(
                                 carContext,
-                                S.t(carContext, "Добавлено! Всего каналов: $total", "Loaded! Total channels: $total"),
+                                S.t(carContext, "Каналов: $total", "Channels: $total"),
                                 CarToast.LENGTH_SHORT
                             ).show()
                             invalidate()
@@ -648,7 +651,7 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Мини-HUD поверх видео", "Mini-HUD Overlay"))
+                    .setTitle(S.t(carContext, "Показатели поверх видео", "Metrics Overlay"))
                     .setToggle(
                         Toggle.Builder { c ->
                             Prefs.setVideoHudEnabled(carContext, c)
@@ -660,10 +663,10 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Остановить видео", "Stop Video"))
-                    .addText(VideoEngine.currentTitle.ifBlank { S.t(carContext, "Сейчас ничего не играет", "Nothing playing") })
+                    .apply { if (VideoEngine.currentTitle.isNotBlank()) addText(VideoEngine.currentTitle) }
                     .setOnClickListener {
                         VideoEngine.stop()
-                        CarToast.makeText(carContext, S.t(carContext, "Видео остановлено", "Video stopped"), CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, S.t(carContext, "Остановлено", "Stopped"), CarToast.LENGTH_SHORT).show()
                         invalidate()
                     }
                     .build()
@@ -699,7 +702,6 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "★ Избранное ($favCount)", "★ Favorites ($favCount)"))
-                    .addText(S.t(carContext, "Любимые каналы в 1 клик", "Favorite channels in 1 tap"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.FAVORITES)) }
                     .build()
@@ -707,7 +709,6 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Недавние ($recCount)", "Recent ($recCount)"))
-                    .addText(S.t(carContext, "Последние просмотренные каналы", "Recently watched channels"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.RECENT)) }
                     .build()
@@ -715,15 +716,14 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Плейлисты ($plCount)", "Playlists ($plCount)"))
-                    .addText(activePl.ifBlank { S.t(carContext, "Активны все плейлисты", "All playlists active") })
+                    .addText(activePl.ifBlank { S.t(carContext, "Все", "All") })
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvPlaylistsScreen(carContext)) }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Группы / Категории ($grpCount)", "Groups / Categories ($grpCount)"))
-                    .addText(S.t(carContext, "Быстрый выбор жанра под шайбу", "Browse channels by category"))
+                    .setTitle(S.t(carContext, "Группы ($grpCount)", "Groups ($grpCount)"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvGroupsScreen(carContext)) }
                     .build()
@@ -731,7 +731,6 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Все каналы ($chCount)", "All Channels ($chCount)"))
-                    .addText(S.t(carContext, "Полный список с листанием страниц", "Full list with page buttons"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.ALL)) }
                     .build()
@@ -740,15 +739,15 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
                 if (isIptvPlaying) {
                     Row.Builder()
                         .setTitle(
-                            if (isCurFav) S.t(carContext, "Убрать текущий из ★", "Remove Current from ★")
-                            else S.t(carContext, "Добавить текущий в ★", "Add Current to ★")
+                            if (isCurFav) S.t(carContext, "Убрать из избранного", "Remove from Favorites")
+                            else S.t(carContext, "В избранное", "Add to Favorites")
                         )
-                        .addText(VideoEngine.currentTitle)
+                        .addText(VideoEngine.currentTitle.trim().ifBlank { "—" })
                         .setOnClickListener {
                             val added = Prefs.toggleFavoriteIptv(carContext, VideoEngine.currentUrl)
                             CarToast.makeText(
                                 carContext,
-                                if (added) S.t(carContext, "★ Добавлено в избранное", "★ Added to favorites")
+                                if (added) S.t(carContext, "Добавлено в избранное", "Added to favorites")
                                 else S.t(carContext, "Убрано из избранного", "Removed from favorites"),
                                 CarToast.LENGTH_SHORT
                             ).show()
@@ -757,11 +756,10 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
                         .build()
                 } else {
                     Row.Builder()
-                        .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
-                        .addText(S.t(carContext, "4 открытых HD-потока", "4 public HD streams"))
+                        .setTitle(S.t(carContext, "Демо-потоки", "Demo Streams"))
                         .setOnClickListener {
                             val total = IptvRepository.addDemoChannels(carContext)
-                            CarToast.makeText(carContext, S.t(carContext, "Всего каналов: $total", "Total channels: $total"), CarToast.LENGTH_SHORT).show()
+                            CarToast.makeText(carContext, S.t(carContext, "Каналов: $total", "Channels: $total"), CarToast.LENGTH_SHORT).show()
                             invalidate()
                         }
                         .build()
@@ -770,7 +768,7 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "ТВ-менеджер IPTV", "IPTV Manager"))
+            .setTitle("IPTV")
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -790,20 +788,21 @@ class IptvPlaylistsScreen(carContext: CarContext) : Screen(carContext) {
                 .addText(S.t(carContext, "Каналов: $allCount", "Channels: $allCount"))
                 .setOnClickListener {
                     Prefs.setActiveIptvPlaylist(carContext, "")
-                    CarToast.makeText(carContext, S.t(carContext, "Активны все плейлисты", "All playlists active"), CarToast.LENGTH_SHORT).show()
+                    CarToast.makeText(carContext, S.t(carContext, "Все плейлисты", "All playlists"), CarToast.LENGTH_SHORT).show()
                     screenManager.pop()
                 }
                 .build()
         )
         names.take(5).forEach { name ->
+            val safeName = name.trim().ifBlank { "—" }
             val cnt = IptvRepository.getChannels(carContext).count { it.playlistName == name }
             list.addItem(
                 Row.Builder()
-                    .setTitle((if (active == name) "✓ " else "") + name)
+                    .setTitle((if (active == name) "✓ " else "") + safeName)
                     .addText(S.t(carContext, "Каналов: $cnt", "Channels: $cnt"))
                     .setOnClickListener {
                         Prefs.setActiveIptvPlaylist(carContext, name)
-                        CarToast.makeText(carContext, name, CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, safeName, CarToast.LENGTH_SHORT).show()
                         screenManager.pop()
                     }
                     .build()
@@ -831,18 +830,18 @@ class IptvGroupsScreen(carContext: CarContext) : Screen(carContext) {
         if (groups.isEmpty()) {
             list.addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Нет групп IPTV", "No IPTV Groups"))
-                    .addText(S.t(carContext, "Добавьте M3U на телефоне или тестовые потоки", "Add M3U on phone or load Demo HLS"))
+                    .setTitle(S.t(carContext, "Нет групп", "No Groups"))
                     .build()
             )
         } else {
             val from = page * maxRows
             val to = minOf(from + maxRows, groups.size)
             groups.subList(from, to).forEach { grp ->
+                val safeGrp = grp.trim().ifBlank { "—" }
                 val count = IptvRepository.getChannelsByGroup(carContext, grp).size
                 list.addItem(
                     Row.Builder()
-                        .setTitle(grp)
+                        .setTitle(safeGrp)
                         .addText(S.t(carContext, "Каналов: $count", "Channels: $count"))
                         .setBrowsable(true)
                         .setOnClickListener {
@@ -857,18 +856,19 @@ class IptvGroupsScreen(carContext: CarContext) : Screen(carContext) {
 
         val builder = ListTemplate.Builder()
             .setTitle(
-                if (totalPages > 1) "${S.t(carContext, "Группы IPTV", "IPTV Groups")} (${page + 1}/$totalPages)"
-                else S.t(carContext, "Группы IPTV", "IPTV Groups")
+                if (totalPages > 1) "${S.t(carContext, "Группы", "Groups")} (${page + 1}/$totalPages)"
+                else S.t(carContext, "Группы", "Groups")
             )
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
 
         if (totalPages > 1) {
+            // ACTIONS_CONSTRAINTS_SIMPLE allows max 2 actions and max 1 custom title -> use icons only.
             builder.setActionStrip(
                 ActionStrip.Builder()
                     .addAction(
                         Action.Builder()
-                            .setTitle("◀")
+                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_aa_prev)).build())
                             .setOnClickListener {
                                 page = if (page <= 0) totalPages - 1 else page - 1
                                 invalidate()
@@ -877,7 +877,7 @@ class IptvGroupsScreen(carContext: CarContext) : Screen(carContext) {
                     )
                     .addAction(
                         Action.Builder()
-                            .setTitle("▶")
+                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_aa_next)).build())
                             .setOnClickListener {
                                 page = (page + 1) % totalPages
                                 invalidate()
@@ -914,8 +914,8 @@ class IptvChannelListScreen(
         val list = ItemList.Builder()
         if (channels.isEmpty()) {
             val emptyMsg = when (filterMode) {
-                FilterMode.FAVORITES -> S.t(carContext, "В избранном пока пусто", "No favorites yet")
-                FilterMode.RECENT -> S.t(carContext, "История каналов пуста", "No recent channels")
+                FilterMode.FAVORITES -> S.t(carContext, "Избранное пусто", "No favorites")
+                FilterMode.RECENT -> S.t(carContext, "История пуста", "No recent channels")
                 else -> S.t(carContext, "Список пуст", "No channels")
             }
             list.addItem(
@@ -934,10 +934,12 @@ class IptvChannelListScreen(
                     if (isPlayingNow) append("▶ ")
                     if (isFav) append("★ ")
                 }
+                val safeName = ch.name.trim().ifBlank { "—" }
+                val safeGroup = ch.group.trim()
                 list.addItem(
                     Row.Builder()
-                        .setTitle("$prefix${ch.name}")
-                        .addText(ch.group)
+                        .setTitle("$prefix$safeName")
+                        .apply { if (safeGroup.isNotBlank()) addText(safeGroup) }
                         .setOnClickListener {
                             val idx = activeList.indexOfFirst { it.url == ch.url }
                             VideoEngine.playIptvChannel(carContext, ch, idx)
@@ -951,7 +953,7 @@ class IptvChannelListScreen(
         val baseTitle = when (filterMode) {
             FilterMode.FAVORITES -> S.t(carContext, "★ Избранное", "★ Favorites")
             FilterMode.RECENT -> S.t(carContext, "Недавние", "Recent")
-            FilterMode.GROUP -> group ?: S.t(carContext, "Группа", "Group")
+            FilterMode.GROUP -> group?.trim()?.ifBlank { null } ?: S.t(carContext, "Группа", "Group")
             FilterMode.ALL -> S.t(carContext, "Все каналы", "All Channels")
         }
         val title = if (totalPages > 1) "$baseTitle (${page + 1}/$totalPages)" else baseTitle
@@ -961,11 +963,12 @@ class IptvChannelListScreen(
             .setSingleList(list.build())
 
         if (totalPages > 1) {
+            // ACTIONS_CONSTRAINTS_SIMPLE allows max 2 actions and max 1 custom title -> use icons only.
             builder.setActionStrip(
                 ActionStrip.Builder()
                     .addAction(
                         Action.Builder()
-                            .setTitle("◀")
+                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_aa_prev)).build())
                             .setOnClickListener {
                                 page = if (page <= 0) totalPages - 1 else page - 1
                                 invalidate()
@@ -974,7 +977,7 @@ class IptvChannelListScreen(
                     )
                     .addAction(
                         Action.Builder()
-                            .setTitle("▶")
+                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_aa_next)).build())
                             .setOnClickListener {
                                 page = (page + 1) % totalPages
                                 invalidate()
@@ -997,7 +1000,6 @@ class YouTubeQualityScreen(carContext: CarContext) : Screen(carContext) {
         list.addItem(
             Row.Builder()
                 .setTitle((if (pref <= 0) "✓ " else "") + S.t(carContext, "Авто (720p)", "Auto (720p)"))
-                .addText(S.t(carContext, "Оптимально для Android Auto", "Optimal for Android Auto"))
                 .setOnClickListener {
                     VideoEngine.selectYouTubeQuality(carContext, 0)
                     CarToast.makeText(carContext, S.t(carContext, "Качество: Авто (720p)", "Quality: Auto (720p)"), CarToast.LENGTH_SHORT).show()
@@ -1010,7 +1012,6 @@ class YouTubeQualityScreen(carContext: CarContext) : Screen(carContext) {
             list.addItem(
                 Row.Builder()
                     .setTitle((if (selected) "✓ " else "") + opt.label)
-                    .addText(if (opt.audioUrl != null) "MP4 + M4A" else "MP4")
                     .setOnClickListener {
                         VideoEngine.selectYouTubeQuality(carContext, opt.height)
                         CarToast.makeText(carContext, "${S.t(carContext, "Качество:", "Quality:")} ${opt.label}", CarToast.LENGTH_SHORT).show()
@@ -1154,32 +1155,31 @@ class SportDragMenuScreen(carContext: CarContext) : Screen(carContext) {
         val list = ItemList.Builder()
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Старт замера 0–100 км/ч", "Arm 0–100 km/h"))
+                    .setTitle(S.t(carContext, "Замер 0–100 км/ч", "0–100 km/h Run"))
                     .addText(S.t(carContext, "Рекорд: $b0100Str", "Best: $b0100Str"))
                     .setOnClickListener {
                         DragRaceManager.arm0100(carContext)
                         Prefs.setDashMode(carContext, DashMode.SPORT_DRAG)
-                        CarToast.makeText(carContext, S.t(carContext, "0–100 готов к старту", "0–100 armed"), CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, S.t(carContext, "0–100 готов", "0–100 armed"), CarToast.LENGTH_SHORT).show()
                         screenManager.popToRoot()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Старт замера 100–200 км/ч", "Arm 100–200 km/h"))
+                    .setTitle(S.t(carContext, "Замер 100–200 км/ч", "100–200 km/h Run"))
                     .addText(S.t(carContext, "Рекорд: $b100200Str", "Best: $b100200Str"))
                     .setOnClickListener {
                         DragRaceManager.arm100200(carContext)
                         Prefs.setDashMode(carContext, DashMode.SPORT_DRAG)
-                        CarToast.makeText(carContext, S.t(carContext, "100–200 готов к старту", "100–200 armed"), CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, S.t(carContext, "100–200 готов", "100–200 armed"), CarToast.LENGTH_SHORT).show()
                         screenManager.popToRoot()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Открыть экран Спорт / Драг", "Open Sport / Drag Screen"))
-                    .addText(S.t(carContext, "Shift-Light, передача ZF 8HP и таймер", "Shift-Light, ZF 8HP gear & timer"))
+                    .setTitle(S.t(carContext, "Экран Спорт / Разгон", "Sport / Drag Screen"))
                     .setOnClickListener {
                         Prefs.setDashMode(carContext, DashMode.SPORT_DRAG)
                         screenManager.popToRoot()
@@ -1188,8 +1188,7 @@ class SportDragMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Порог Shift-Light: $shiftRpm об/мин", "Shift-Light RPM: $shiftRpm"))
-                    .addText(S.t(carContext, "Нажмите для переключения (+200 RPM)", "Tap to cycle (+200 RPM)"))
+                    .setTitle(S.t(carContext, "Shift-Light: $shiftRpm об/мин", "Shift-Light: $shiftRpm RPM"))
                     .setOnClickListener {
                         val next = if (shiftRpm + 200 > 7400) 4600 else shiftRpm + 200
                         Prefs.setShiftLightRpm(carContext, next)
@@ -1199,7 +1198,7 @@ class SportDragMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Голосовые алерты (TTS)", "Voice Alerts (TTS)"))
+                    .setTitle(S.t(carContext, "Голосовые оповещения", "Voice Alerts"))
                     .setToggle(
                         Toggle.Builder { c ->
                             Prefs.setVoiceAlertsEnabled(carContext, c)
@@ -1210,7 +1209,7 @@ class SportDragMenuScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Сбросить таймер и рекорды", "Reset Timer & Best Times"))
+                    .setTitle(S.t(carContext, "Сбросить рекорды", "Reset Best Times"))
                     .addText("0–100: $b0100Str • 100–200: $b100200Str")
                     .setOnClickListener {
                         DragRaceManager.reset()
@@ -1223,7 +1222,7 @@ class SportDragMenuScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Спорт / Драг", "Sport / Drag"))
+            .setTitle(S.t(carContext, "Спорт / Разгон", "Sport / Drag"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -1470,7 +1469,6 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template {
         val isConn = ObdManager.state == ObdManager.State.CONNECTED || ObdManager.state == ObdManager.State.CONNECTING
         val grid = Prefs.getGridCount(carContext)
-        val cw = Prefs.getCoolwalkCount(carContext)
         val adapterName = Prefs.getAdapterName(carContext).ifBlank { S.t(carContext, "Не выбран", "Not selected") }
         val topPreview = Prefs.getTopSlotIds(carContext).take(grid).joinToString(" • ") { S.slotShortTitle(carContext, it) }
 
@@ -1494,7 +1492,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Выбор датчиков", "Select Sensors"))
+                    .setTitle(S.t(carContext, "Датчики", "Sensors"))
                     .addText(topPreview)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(SensorSlotsScreen(carContext)) }
@@ -1502,7 +1500,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Оформление, шкалы и язык", "Appearance, Scales & Language"))
+                    .setTitle(S.t(carContext, "Оформление и язык", "Appearance & Language"))
                     .addText("${S.styleTitle(carContext, Prefs.getStyle(carContext))} • ${S.themeTitle(carContext, Prefs.getTheme(carContext))} • ${grid}×${grid}")
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(AppearanceScreen(carContext)) }
@@ -1518,7 +1516,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Выбор адаптера Bluetooth", "Bluetooth Adapter"))
+                    .setTitle(S.t(carContext, "Адаптер OBD-II", "OBD-II Adapter"))
                     .addText(adapterName)
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(AdapterPickerScreen(carContext)) }
@@ -1526,8 +1524,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Дополнительные параметры", "Additional Options"))
-                    .addText(S.t(carContext, "Сброс пика наддува, расхода и демо", "Reset boost peak, trip fuel & demo"))
+                    .setTitle(S.t(carContext, "Дополнительно", "Additional Options"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(ExtraSettingsScreen(carContext)) }
                     .build()
@@ -1535,7 +1532,7 @@ class DashboardSettingsScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Настройки дашборда", "Dashboard Settings"))
+            .setTitle(S.t(carContext, "Настройки", "Settings"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -1559,8 +1556,8 @@ class SensorSlotsScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(
-                        if (showTop) S.t(carContext, "Ряд: Верхние шкалы (нажмите для нижних)", "Row: Top Gauges (tap for bottom bar)")
-                        else S.t(carContext, "Ряд: Нижняя строка (нажмите для шкал)", "Row: Bottom Bar (tap for top gauges)")
+                        if (showTop) S.t(carContext, "Ряд: Верхний", "Row: Top")
+                        else S.t(carContext, "Ряд: Нижний", "Row: Bottom")
                     )
                     .setOnClickListener {
                         showTop = !showTop
@@ -1585,7 +1582,7 @@ class SensorSlotsScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Выбор датчиков (${grid}×${grid})", "Select Sensors (${grid}×${grid})"))
+            .setTitle(S.t(carContext, "Датчики (${grid}×${grid})", "Sensors (${grid}×${grid})"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
             .build()
@@ -1597,14 +1594,14 @@ enum class SensorCategory(val ru: String, val en: String) {
     BOOST_AIR("Наддув и воздух", "Boost & Air"),
     FUEL("Топливо и расход", "Fuel & Economy"),
     ENGINE("Двигатель и ЭБУ", "Engine & ECU"),
-    CUSTOM("Пользовательские (PID/UDS)", "Custom (PID/UDS)"),
+    CUSTOM("Пользовательские", "Custom"),
     ALL("Все датчики", "All Sensors")
 }
 
 private fun getSafeListLimit(carContext: CarContext): Int {
     return try {
         val cm = carContext.getCarService(ConstraintManager::class.java)
-        cm.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST).coerceIn(6, 100)
+        cm.getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST).coerceIn(6, 12)
     } catch (_: Exception) {
         6
     }
@@ -1806,8 +1803,7 @@ class AppearanceScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Сетка полного экрана: ${grid}×${grid}", "Fullscreen Grid: ${grid}×${grid}"))
-                    .addText(S.t(carContext, "Нажмите для переключения между 3×3 и 4×4", "Tap to switch between 3×3 and 4×4"))
+                    .setTitle(S.t(carContext, "Сетка: ${grid}×${grid}", "Grid: ${grid}×${grid}"))
                     .setOnClickListener {
                         Prefs.setGridCount(carContext, if (grid == 3) 4 else 3)
                         invalidate()
@@ -1816,8 +1812,7 @@ class AppearanceScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Плитки в малом Coolwalk: $cw", "Compact Coolwalk Tiles: $cw"))
-                    .addText(S.t(carContext, "Нажмите для переключения: 4, 6 или 8 плиток", "Tap to cycle: 4, 6 or 8 tiles"))
+                    .setTitle(S.t(carContext, "Coolwalk: $cw плиток", "Coolwalk: $cw tiles"))
                     .setOnClickListener {
                         Prefs.setCoolwalkCount(carContext, when (cw) { 4 -> 6; 6 -> 8; else -> 4 })
                         invalidate()
@@ -1827,7 +1822,6 @@ class AppearanceScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, String.format(Locale.US, "Шкала наддува: до %.1f bar", boostMax), String.format(Locale.US, "Boost Scale: max %.1f bar", boostMax)))
-                    .addText(S.t(carContext, "Нажмите для смены: 1.0 → 1.5 → 2.0 → 3.0 bar", "Tap to cycle: 1.0 → 1.5 → 2.0 → 3.0 bar"))
                     .setOnClickListener {
                         val next = boostSteps.firstOrNull { it > boostMax + 0.05 } ?: boostSteps.first()
                         Prefs.setBoostMaxBar(carContext, next)
@@ -1846,7 +1840,7 @@ class AppearanceScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Оформление, шкалы и язык", "Appearance, Scales & Language"))
+            .setTitle(S.t(carContext, "Оформление и язык", "Appearance & Language"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -1942,18 +1936,18 @@ class ExtraSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Сбросить расход (поездка)", "Reset Trip Fuel"))
+                    .setTitle(S.t(carContext, "Сбросить расход поездки", "Reset Trip Fuel"))
                     .addText(ObdManager.getFuelSummaryText(carContext))
                     .setOnClickListener {
                         ObdManager.resetTripFuel(carContext)
-                        CarToast.makeText(carContext, S.t(carContext, "Расход поездки сброшен", "Trip fuel reset"), CarToast.LENGTH_SHORT).show()
+                        CarToast.makeText(carContext, S.t(carContext, "Расход сброшен", "Trip fuel reset"), CarToast.LENGTH_SHORT).show()
                         invalidate()
                     }
                     .build()
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Автоподключение к OBD-II", "Auto-connect OBD-II"))
+                    .setTitle(S.t(carContext, "Автоподключение OBD-II", "Auto-connect OBD-II"))
                     .setToggle(
                         Toggle.Builder { c -> Prefs.setAutoConnect(carContext, c); invalidate() }
                             .setChecked(Prefs.isAutoConnect(carContext)).build()
@@ -1962,7 +1956,7 @@ class ExtraSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Плеер в полноэкранном режиме", "Show Player in Fullscreen"))
+                    .setTitle(S.t(carContext, "Медиаплеер на экране", "Show Media Player"))
                     .setToggle(
                         Toggle.Builder { c -> Prefs.setShowPlayer(carContext, c); invalidate() }
                             .setChecked(Prefs.isShowPlayer(carContext)).build()
@@ -1971,7 +1965,7 @@ class ExtraSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Цветовая градация температур", "Thermal Color Gradient"))
+                    .setTitle(S.t(carContext, "Индикация температур", "Thermal Color Coding"))
                     .setToggle(
                         Toggle.Builder { c -> Prefs.setTempColoring(carContext, c); invalidate() }
                             .setChecked(Prefs.isTempColoring(carContext)).build()
@@ -1980,7 +1974,7 @@ class ExtraSettingsScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "Демонстрационный режим", "Demo Mode"))
+                    .setTitle(S.t(carContext, "Демо-режим", "Demo Mode"))
                     .setToggle(
                         Toggle.Builder { c ->
                             Prefs.setDemoMode(carContext, c)
@@ -1993,7 +1987,7 @@ class ExtraSettingsScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Дополнительные параметры", "Additional Options"))
+            .setTitle(S.t(carContext, "Дополнительно", "Additional Options"))
             .setHeaderAction(Action.BACK)
             .setSingleList(list)
             .build()
@@ -2007,7 +2001,7 @@ class AdapterPickerScreen(carContext: CarContext) : Screen(carContext) {
             builder.addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Нет доступа к Bluetooth", "Bluetooth Permission Required"))
-                    .addText(S.t(carContext, "Откройте BimmerDesk на смартфоне и выдайте права", "Open BimmerDesk on your phone to grant access"))
+                    .addText(S.t(carContext, "Откройте BimmerDesk на смартфоне", "Open BimmerDesk on your phone"))
                     .build()
             )
         } else {
@@ -2016,7 +2010,6 @@ class AdapterPickerScreen(carContext: CarContext) : Screen(carContext) {
                 builder.addItem(
                     Row.Builder()
                         .setTitle(S.t(carContext, "Нет сопряжённых устройств", "No Paired Devices"))
-                        .addText(S.t(carContext, "Подключите OBD-адаптер в настройках Bluetooth", "Pair your OBD adapter in Bluetooth settings"))
                         .build()
                 )
             } else {
@@ -2031,7 +2024,7 @@ class AdapterPickerScreen(carContext: CarContext) : Screen(carContext) {
                                 Prefs.setDemoMode(carContext, false)
                                 ObdManager.disconnect()
                                 ObdManager.connect(carContext)
-                                CarToast.makeText(carContext, S.t(carContext, "Выбран: $name", "Selected: $name"), CarToast.LENGTH_SHORT).show()
+                                CarToast.makeText(carContext, name, CarToast.LENGTH_SHORT).show()
                                 screenManager.pop()
                             }
                             .build()
@@ -2040,7 +2033,7 @@ class AdapterPickerScreen(carContext: CarContext) : Screen(carContext) {
             }
         }
         return ListTemplate.Builder()
-            .setTitle(S.t(carContext, "Выбор адаптера Bluetooth", "Bluetooth Adapter"))
+            .setTitle(S.t(carContext, "Адаптер OBD-II", "OBD-II Adapter"))
             .setHeaderAction(Action.BACK)
             .setSingleList(builder.build())
             .build()

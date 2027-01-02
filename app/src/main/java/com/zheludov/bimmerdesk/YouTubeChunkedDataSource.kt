@@ -109,6 +109,8 @@ class YouTubeChunkedDataSource(
             if (parsed != null && parsed > 0L) {
                 totalLength = parsed
             }
+        } else if (totalLength < 0L && opened != C.LENGTH_UNSET.toLong() && opened < chunkLen) {
+            totalLength = curPos + opened
         }
         return true
     }
