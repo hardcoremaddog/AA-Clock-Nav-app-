@@ -10,11 +10,14 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import java.text.SimpleDateFormat
@@ -30,12 +33,12 @@ import kotlin.math.sin
 
 class DashRenderer(private val ctx: Context) {
 
-    private val mLightBlue = 0xFF00A8E8.toInt()
-    private val mDarkBlue = 0xFF16409E.toInt()
-    private val mRed = 0xFFE2231A.toInt()
-    private val warmAmber = 0xFFFF9500.toInt()
+    internal val mLightBlue = 0xFF00A8E8.toInt()
+    internal val mDarkBlue = 0xFF16409E.toInt()
+    internal val mRed = 0xFFE2231A.toInt()
+    internal val warmAmber = 0xFFFF9500.toInt()
     private val warmGoldMid = 0xFFFFC857.toInt()
-    private val peakMarkerColor = 0xFFFFDC85.toInt()
+    internal val peakMarkerColor = 0xFFFFDC85.toInt()
 
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
@@ -72,11 +75,15 @@ class DashRenderer(private val ctx: Context) {
     private var bgCacheH = 0
     private var bgCacheTheme: DashTheme? = null
 
-    // Кэш гауссова свечения
+    // Кэш гауссова свечения и процедурной демо-обложки
     private var cachedGlowFilter: BlurMaskFilter? = null
     private var cachedGlowRadius = -1f
+    private var demoArtCache: Bitmap? = null
+    private val styleRenderer by lazy { DashStyleRenderer(ctx, this) }
 
-    private fun getGlowFilter(radius: Float): BlurMaskFilter {
+    internal fun currentTimeText(): String = timeFmt.format(Date())
+
+    internal fun getGlowFilter(radius: Float): BlurMaskFilter {
         val r = radius.coerceIn(2f, 48f)
         if (cachedGlowFilter == null || abs(cachedGlowRadius - r) > 0.5f) {
             cachedGlowFilter = BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL)
@@ -85,10 +92,15 @@ class DashRenderer(private val ctx: Context) {
         return cachedGlowFilter!!
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, visibleArea: Rect) {
-        val theme = Prefs.getTheme(ctx)
-        drawCachedBackdrop(canvas, width, height, theme)
+    internal fun isPlayerVisible(isSmallTile: Boolean = false, isSplitCoolwalk: Boolean = false): Boolean {
+        if (Prefs.getDashMode(ctx) != DashMode.TELEMETRY) return false
+        if (!ObdManager.isActiveOrDemo(ctx)) return false
+        return Prefs.isShowPlayer(ctx) && !isSmallTile && !isSplitCoolwalk
+    }
 
+    fun draw(canvas: Canvas, width: Int, height: Int, visibleArea: Rect, isPhone: Boolean = false) {
+        val mode = Prefs.getDashMode(ctx)
+        val theme = Prefs.getTheme(ctx)
         val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
         val area = if (hasVis) RectF(visibleArea) else RectF(0f, 0f, width.toFloat(), height.toFloat())
 
@@ -101,18 +113,265 @@ class DashRenderer(private val ctx: Context) {
 
         ObdManager.compactScreenActive = isSmallTile
 
-        if (!ObdManager.isActiveOrDemo(ctx)) {
-            drawClockOnly(canvas, area, theme, isSmallTile)
+        if (mode == DashMode.VIDEO) {
+            drawVideoHudOverlay(canvas, area, isPhone)
             return
         }
 
+        if (mode == DashMode.SPORT_DRAG) {
+            SportDragRenderer.drawWithContext(ctx, canvas, area, theme, isSmallTile, isPhone)
+            return
+        }
+
+        if (mode == DashMode.DYNO) {
+            DynoRenderer.draw(ctx, canvas, area, isSmallTile, isPhone)
+            return
+        }
+
+        drawCachedBackdrop(canvas, width, height, theme)
+
+        if (mode == DashMode.LOUNGE || !ObdManager.isActiveOrDemo(ctx)) {
+            drawStandbyDashboard(canvas, area, theme, isSmallTile, isPhone)
+            return
+        }
+
+        val style = Prefs.getStyle(ctx)
         if (isSmallTile) {
-            drawCompactCoolwalk(canvas, area, theme)
+            if (style == DashStyle.STANDARD) {
+                drawCompactCoolwalk(canvas, area, theme, isPhone)
+            } else {
+                styleRenderer.drawCompact(canvas, area, theme, style, isPhone)
+            }
             return
         }
 
         val showPlayer = Prefs.isShowPlayer(ctx) && !isSplitCoolwalk
-        drawFullscreenCockpit(canvas, area, height.toFloat(), theme, showPlayer)
+        if (style == DashStyle.STANDARD) {
+            drawFullscreenCockpit(canvas, area, height.toFloat(), theme, showPlayer, isPhone)
+        } else {
+            styleRenderer.drawFullscreen(canvas, area, height.toFloat(), theme, style, showPlayer, isPhone)
+        }
+    }
+
+    private fun drawVideoHudOverlay(
+        canvas: Canvas,
+        area: RectF,
+        isPhone: Boolean
+    ) {
+        val hasVideo = VideoEngine.hasActiveVideo()
+        val pad = min(area.width(), area.height()) * 0.032f
+
+        if (!hasVideo || VideoEngine.errorText.isNotBlank()) {
+            canvas.drawColor(0xFF050608.toInt())
+            val title = when (VideoEngine.currentSourceKind) {
+                VideoEngine.MediaSourceKind.IPTV -> S.t(ctx, "IPTV / ТВ", "IPTV / Live TV")
+                VideoEngine.MediaSourceKind.DIRECT -> S.t(ctx, "Видео / YouTube", "Video / YouTube")
+                VideoEngine.MediaSourceKind.NONE -> S.t(ctx, "Видео / ТВ", "Video / TV")
+            }
+            val hint = when {
+                VideoEngine.errorText.isNotBlank() -> VideoEngine.errorText
+                VideoEngine.isBuffering -> S.t(ctx, "Буферизация потока...", "Buffering stream...")
+                isPhone -> S.t(
+                    ctx,
+                    "Выберите канал IPTV или отправьте видео через «Поделиться»",
+                    "Select an IPTV channel or share a video link"
+                )
+                else -> S.t(
+                    ctx,
+                    "Выберите канал IPTV или отправьте ссылку со смартфона",
+                    "Select an IPTV channel or share a link from your phone"
+                )
+            }
+            val boxW = min(area.width() * 0.84f, 680f)
+            val boxH = min(area.height() * 0.62f, 260f)
+            val box = RectF(
+                area.centerX() - boxW / 2f,
+                area.centerY() - boxH / 2f,
+                area.centerX() + boxW / 2f,
+                area.centerY() + boxH / 2f
+            )
+            cardPaint.color = 0xFF0D1118.toInt()
+            canvas.drawRoundRect(box, 18f, 18f, cardPaint)
+            borderPaint.color = if (VideoEngine.errorText.isNotBlank()) 0x88FF3B30.toInt() else 0x5500A8E8.toInt()
+            borderPaint.strokeWidth = 2f
+            canvas.drawRoundRect(box, 18f, 18f, borderPaint)
+
+            headerPaint.textAlign = Paint.Align.CENTER
+            headerPaint.textSize = max(20f, min(box.height() * 0.22f, 34f))
+            headerPaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(title, box.centerX(), box.top + box.height() * 0.36f, headerPaint)
+
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = max(14f, min(box.height() * 0.13f, 22f))
+                color = if (VideoEngine.errorText.isNotBlank()) 0xFFFF8A80.toInt() else 0xFFAEB9C9.toInt()
+                textAlign = Paint.Align.LEFT
+            }
+            val layoutW = (box.width() * 0.88f).toInt().coerceAtLeast(1)
+            val layout = StaticLayout.Builder
+                .obtain(hint, 0, hint.length, tp, layoutW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(3)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .build()
+            canvas.save()
+            canvas.translate(box.left + box.width() * 0.06f, box.top + box.height() * 0.48f)
+            layout.draw(canvas)
+            canvas.restore()
+            headerPaint.textAlign = Paint.Align.LEFT
+            return
+        }
+
+        // Video is playing: keep canvas transparent and draw bottom-center mini-HUD (NO clock) + Smart-TV OSD banner!
+        val showHud = Prefs.isVideoHudEnabled(ctx)
+        val showBanner = System.currentTimeMillis() < VideoEngine.bannerUntilMs || VideoEngine.isBuffering
+
+        var hudTop = area.bottom - pad * 0.7f
+        var hudDrawn = false
+        if (showHud) {
+            val parts = mutableListOf<String>()
+            if (ObdManager.isActiveOrDemo(ctx)) {
+                ObdManager.getValue(SensorType.COOLANT.id)?.let { parts.add("${S.t(ctx, "ОЖ", "C")} ${it.roundToInt()}°") }
+                ObdManager.getValue(SensorType.OIL.id)?.let { parts.add("${S.t(ctx, "Масло", "Oil")} ${it.roundToInt()}°") }
+                ObdManager.getValue(SensorType.ATF.id)?.let { parts.add("${S.t(ctx, "АКПП", "ATF")} ${it.roundToInt()}°") }
+            }
+            if (parts.isNotEmpty()) {
+                val hudStr = parts.joinToString("  •  ")
+                val ts = if (isPhone) 20f else max(16f, min(area.height() * 0.044f, 23f))
+                headerPaint.textAlign = Paint.Align.CENTER
+                headerPaint.textSize = ts
+                val tw = headerPaint.measureText(hudStr)
+                val pillW = min(tw + ts * 1.4f, area.width() - pad * 2f)
+                val pillH = ts * 1.75f
+                val pill = RectF(
+                    area.centerX() - pillW / 2f,
+                    area.bottom - pad * 0.65f - pillH,
+                    area.centerX() + pillW / 2f,
+                    area.bottom - pad * 0.65f
+                )
+                hudTop = pill.top
+                hudDrawn = true
+                cardPaint.color = 0xBA06080C.toInt()
+                canvas.drawRoundRect(pill, pillH * 0.45f, pillH * 0.45f, cardPaint)
+                borderPaint.color = 0x44FFFFFF.toInt()
+                borderPaint.strokeWidth = 1.5f
+                canvas.drawRoundRect(pill, pillH * 0.45f, pillH * 0.45f, borderPaint)
+                headerPaint.color = 0xFFFFFFFF.toInt()
+                val ty = pill.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+                canvas.drawText(hudStr, pill.centerX(), ty, headerPaint)
+                headerPaint.textAlign = Paint.Align.LEFT
+            }
+        }
+
+        // Overheat / overboost warning badge even during video!
+        val oil = ObdManager.getValue(SensorType.OIL.id)
+        val coolant = ObdManager.getValue(SensorType.COOLANT.id)
+        val atf = ObdManager.getValue(SensorType.ATF.id)
+        val warn = when {
+            oil != null && oil >= 115.0 -> S.t(ctx, "⚠ МАСЛО ${oil.roundToInt()}°C", "⚠ OIL ${oil.roundToInt()}°C")
+            coolant != null && coolant >= 108.0 -> S.t(ctx, "⚠ ПЕРЕГРЕВ ${coolant.roundToInt()}°C", "⚠ COOLANT ${coolant.roundToInt()}°C")
+            atf != null && atf >= 110.0 -> S.t(ctx, "⚠ АКПП ${atf.roundToInt()}°C", "⚠ ATF ${atf.roundToInt()}°C")
+            else -> null
+        }
+        if (warn != null) {
+            val ws = max(18f, min(area.height() * 0.052f, 26f))
+            headerPaint.textAlign = Paint.Align.RIGHT
+            headerPaint.textSize = ws
+            val ww = headerPaint.measureText(warn)
+            val wp = RectF(area.right - pad - ww - ws * 1.3f, area.top + pad * 0.7f, area.right - pad, area.top + pad * 0.7f + ws * 1.85f)
+            cardPaint.color = 0xE6C62828.toInt()
+            canvas.drawRoundRect(wp, ws * 0.5f, ws * 0.5f, cardPaint)
+            headerPaint.color = 0xFFFFFFFF.toInt()
+            val wy = wp.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+            canvas.drawText(warn, wp.right - ws * 0.65f, wy, headerPaint)
+            headerPaint.textAlign = Paint.Align.LEFT
+        }
+
+        if (showBanner) {
+            val isIptv = VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.IPTV
+            val baseTitle = VideoEngine.currentTitle.ifBlank { if (isIptv) "IPTV" else "VIDEO" }
+            val isFav = isIptv && Prefs.isFavoriteIptv(ctx, VideoEngine.currentUrl)
+            val chNum = if (isIptv && VideoEngine.activeChannelIndex >= 0) "#${VideoEngine.activeChannelIndex + 1}  " else ""
+            val favMark = if (isFav) "★ " else ""
+            val bannerTitle = "$chNum$favMark$baseTitle"
+
+            val subLeft = if (VideoEngine.isBuffering) {
+                S.t(ctx, "Буферизация...", "Buffering...")
+            } else {
+                VideoEngine.currentSubtitle
+            }
+            val nextChName = if (isIptv) VideoEngine.getNextIptvChannelName(ctx) else ""
+            val qualityBadge = if (!isIptv) VideoEngine.currentQualityLabel else ""
+
+            val bannerH = max(58f, min(area.height() * 0.165f, 88f))
+            val bannerW = min(area.width() - pad * 2f, 680f)
+            val bannerBot = if (hudDrawn) hudTop - pad * 0.42f else area.bottom - pad * 0.65f
+            val banner = RectF(
+                area.centerX() - bannerW / 2f,
+                bannerBot - bannerH,
+                area.centerX() + bannerW / 2f,
+                bannerBot
+            )
+            cardPaint.color = 0xDC06090F.toInt()
+            canvas.drawRoundRect(banner, 14f, 14f, cardPaint)
+            borderPaint.color = if (isFav) 0x88F59E0B.toInt() else 0x6600A8E8.toInt()
+            borderPaint.strokeWidth = 2f
+            canvas.drawRoundRect(banner, 14f, 14f, borderPaint)
+
+            var rightReserve = 18f
+            if (qualityBadge.isNotBlank()) {
+                val qp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = max(12f, bannerH * 0.21f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    color = 0xFFFFFFFF.toInt()
+                    textAlign = Paint.Align.CENTER
+                }
+                val qw = qp.measureText(qualityBadge) + 20f
+                val qh = bannerH * 0.36f
+                val qRect = RectF(
+                    banner.right - 14f - qw,
+                    banner.top + bannerH * 0.16f,
+                    banner.right - 14f,
+                    banner.top + bannerH * 0.16f + qh
+                )
+                cardPaint.color = 0xFF0070FF.toInt()
+                canvas.drawRoundRect(qRect, 8f, 8f, cardPaint)
+                val qy = qRect.centerY() - (qp.descent() + qp.ascent()) / 2f
+                canvas.drawText(qualityBadge, qRect.centerX(), qy, qp)
+                rightReserve = qw + 26f
+            }
+
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = max(16f, bannerH * 0.30f)
+                color = 0xFFFFFFFF.toInt()
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+            val tStr = TextUtils.ellipsize(bannerTitle, tp, banner.width() - 20f - rightReserve, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(tStr, banner.left + 16f, banner.top + bannerH * 0.44f, tp)
+
+            val subSize = max(12f, bannerH * 0.22f)
+            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = subSize
+                color = 0xFF9FB0C7.toInt()
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            }
+            var subRightW = 0f
+            if (nextChName.isNotBlank()) {
+                val nextTxt = TextUtils.ellipsize(
+                    "${S.t(ctx, "След:", "Next:")} $nextChName",
+                    subPaint,
+                    banner.width() * 0.46f,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                subPaint.textAlign = Paint.Align.RIGHT
+                subPaint.color = 0xFF38BDF8.toInt()
+                canvas.drawText(nextTxt, banner.right - 16f, banner.top + bannerH * 0.78f, subPaint)
+                subRightW = subPaint.measureText(nextTxt) + 18f
+                subPaint.textAlign = Paint.Align.LEFT
+                subPaint.color = 0xFF9FB0C7.toInt()
+            }
+            val sStr = TextUtils.ellipsize(subLeft, subPaint, banner.width() - 32f - subRightW, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(sStr, banner.left + 16f, banner.top + bannerH * 0.78f, subPaint)
+        }
     }
 
     private fun drawCachedBackdrop(canvas: Canvas, w: Int, h: Int, theme: DashTheme) {
@@ -123,7 +382,8 @@ class DashRenderer(private val ctx: Context) {
         }
         if (bgCache == null || bgCacheW != w || bgCacheH != h || bgCacheTheme != theme) {
             bgCache?.recycle()
-            val scale = if (w > 1280) 1280f / w else 1f
+            val maxDim = max(w, h)
+            val scale = if (maxDim > 1080) 1080f / maxDim else 1f
             val cw = (w * scale).roundToInt().coerceAtLeast(64)
             val ch = (h * scale).roundToInt().coerceAtLeast(64)
 
@@ -231,7 +491,8 @@ class DashRenderer(private val ctx: Context) {
         area: RectF,
         fullH: Float,
         theme: DashTheme,
-        showPlayer: Boolean
+        showPlayer: Boolean,
+        isPhone: Boolean = false
     ) {
         val pad = min(area.width(), fullH) * 0.026f
 
@@ -246,7 +507,7 @@ class DashRenderer(private val ctx: Context) {
             bodyTop = weatherRect.bottom + pad * 0.35f
         }
 
-        drawWeatherHeader(canvas, weatherRect, theme)
+        drawWeatherHeader(canvas, weatherRect, theme, isPhone)
 
         val bodyRect = RectF(area.left + pad, bodyTop, area.right - pad, area.bottom - pad * 0.70f)
         val gap = min(bodyRect.width(), bodyRect.height()) * 0.024f
@@ -260,7 +521,7 @@ class DashRenderer(private val ctx: Context) {
             val targetSquare = bodyRect.height() * 0.71f
             val playerW = targetSquare.coerceIn(bodyRect.width() * 0.23f, bodyRect.width() * maxPlayerFrac)
             val playerRect = RectF(bodyRect.right - playerW, bodyRect.top, bodyRect.right, bodyRect.bottom)
-            drawPlayerCard(canvas, playerRect, theme)
+            drawPlayerCard(canvas, playerRect, theme, isPhone)
             telemetryRect = RectF(bodyRect.left, bodyRect.top, playerRect.left - gap, bodyRect.bottom)
         } else {
             telemetryRect = bodyRect
@@ -273,11 +534,11 @@ class DashRenderer(private val ctx: Context) {
         val topIds = Prefs.getTopSlotIds(ctx).take(gridCount)
         val bottomIds = Prefs.getBottomSlotIds(ctx).take(gridCount)
 
-        drawArcGaugesRow(canvas, gaugesRect, topIds, theme, gap)
-        drawBottomSensorBar(canvas, bottomRect, bottomIds, theme)
+        drawArcGaugesRow(canvas, gaugesRect, topIds, theme, gap, isPhone)
+        drawBottomSensorBar(canvas, bottomRect, bottomIds, theme, isPhone)
     }
 
-    private fun drawWeatherHeader(canvas: Canvas, rect: RectF, theme: DashTheme) {
+    internal fun drawWeatherHeader(canvas: Canvas, rect: RectF, theme: DashTheme, isPhone: Boolean = false) {
         val w = WeatherManager.current
         val text = if (w != null) {
             val sign = if (w.tempC > 0) "+" else ""
@@ -286,29 +547,38 @@ class DashRenderer(private val ctx: Context) {
             if (Prefs.isDemoMode(ctx)) "+1° ${S.weatherDesc(ctx, WeatherKind.CLOUDY)}" else Prefs.getCity(ctx)
         }
         val kind = w?.kind ?: WeatherKind.CLOUDY
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
 
-        val iconR = min(rect.height() * 0.28f, 22f).coerceAtLeast(12f)
+        var ts = if (isPhone) {
+            (rect.height() * 0.36f * fontScale).coerceIn(18f, rect.height() * 0.68f)
+        } else {
+            min(rect.height() * 0.46f, 40f).coerceAtLeast(22f)
+        }
+        val iconR = if (isPhone) {
+            (ts * 0.46f).coerceIn(12f, rect.height() * 0.34f)
+        } else {
+            min(rect.height() * 0.28f, 22f).coerceAtLeast(12f)
+        }
         val iconCx = rect.left + iconR * 1.15f
         val iconCy = rect.centerY()
         drawWeatherIcon(canvas, iconCx, iconCy, iconR, kind, theme.text)
 
         val textLeft = iconCx + iconR * 1.55f
-        var ts = min(rect.height() * 0.46f, 40f).coerceAtLeast(22f)
         headerPaint.textSize = ts
         headerPaint.color = theme.text
         headerPaint.textAlign = Paint.Align.LEFT
 
-        val maxW = (rect.right - textLeft) * 0.45f
+        val maxW = (rect.right - textLeft) * (if (isPhone) 0.56f else 0.45f)
         val tw = headerPaint.measureText(text)
         if (tw > maxW && tw > 0f) {
-            ts = max(ts * (maxW / tw), 17f)
+            ts = max(ts * (maxW / tw), 16f)
             headerPaint.textSize = ts
         }
         val cy = rect.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
         canvas.drawText(text, textLeft, cy, headerPaint)
     }
 
-    private fun drawWeatherIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, kind: WeatherKind, color: Int) {
+    internal fun drawWeatherIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, kind: WeatherKind, color: Int) {
         strokePaint.color = color
         strokePaint.strokeWidth = max(2.0f, r * 0.16f)
         when (kind) {
@@ -346,7 +616,287 @@ class DashRenderer(private val ctx: Context) {
         }
     }
 
-    private fun drawPlayerCard(canvas: Canvas, rect: RectF, theme: DashTheme) {
+    private fun getDemoCoverArt(): Bitmap {
+        demoArtCache?.let { if (!it.isRecycled) return it }
+        val w = 440
+        val h = 560
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+
+        // Ночное небо
+        p.shader = LinearGradient(
+            0f, 0f, 0f, hf * 0.62f,
+            intArrayOf(0xFF060B18.toInt(), 0xFF0E1B36.toInt(), 0xFF1D102D.toInt()),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, wf, hf, p)
+
+        // Неоновое зарево над горизонтом
+        val horizonY = hf * 0.54f
+        p.shader = RadialGradient(
+            wf * 0.5f, horizonY, wf * 0.68f,
+            intArrayOf(0x6600A8E8, 0x3A8B2CF5, 0x00000000),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, wf, hf, p)
+
+        // Силуэт ночного города
+        p.shader = null
+        p.color = 0xFF070C18.toInt()
+        val buildings = floatArrayOf(
+            0.00f, 0.14f, 0.36f,
+            0.13f, 0.25f, 0.42f,
+            0.24f, 0.35f, 0.33f,
+            0.34f, 0.46f, 0.44f,
+            0.55f, 0.67f, 0.41f,
+            0.66f, 0.78f, 0.31f,
+            0.77f, 0.89f, 0.39f,
+            0.88f, 1.00f, 0.35f
+        )
+        var bi = 0
+        while (bi < buildings.size) {
+            c.drawRect(wf * buildings[bi], hf * buildings[bi + 2], wf * buildings[bi + 1], horizonY + 4f, p)
+            bi += 3
+        }
+        // Тонкие огоньки окон
+        p.color = 0x5538BDF8
+        for (i in 0 until 18) {
+            val wx = wf * ((i * 37 % 94) / 100f + 0.03f)
+            val wy = hf * (0.37f + (i * 19 % 14) / 100f)
+            c.drawRect(wx, wy, wx + 4f, wy + 2.5f, p)
+        }
+
+        // Ночной мокрый асфальт
+        p.shader = LinearGradient(
+            0f, horizonY, 0f, hf,
+            intArrayOf(0xFF0A0F1D.toInt(), 0xFF070A12.toInt(), 0xFF04060B.toInt()),
+            null, Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, horizonY, wf, hf, p)
+
+        // Перспективные световые полосы M-триколора
+        fun drawTrail(startX: Float, endX: Float, ctrlX: Float, color: Int, width: Float) {
+            val path = Path().apply {
+                moveTo(startX, horizonY + 4f)
+                quadTo(ctrlX, hf * 0.72f, endX, hf)
+            }
+            val gp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                this.color = color
+                strokeWidth = width * 2.4f
+                alpha = 110
+                maskFilter = BlurMaskFilter(width * 1.4f, BlurMaskFilter.Blur.NORMAL)
+            }
+            c.drawPath(path, gp)
+            gp.maskFilter = null
+            gp.strokeWidth = width
+            gp.alpha = 235
+            c.drawPath(path, gp)
+        }
+        drawTrail(wf * 0.44f, -wf * 0.06f, wf * 0.20f, mLightBlue, 5.5f)
+        drawTrail(wf * 0.46f, wf * 0.05f, wf * 0.27f, mDarkBlue, 4.5f)
+        drawTrail(wf * 0.56f, wf * 1.06f, wf * 0.80f, mRed, 5.5f)
+        drawTrail(wf * 0.54f, wf * 0.94f, wf * 0.73f, 0xFFFF4D6D.toInt(), 3.8f)
+
+        // Силуэт капота и легендарные "ангельские глазки" BMW
+        val carCy = hf * 0.585f
+        p.shader = RadialGradient(
+            wf * 0.5f, carCy + 14f, wf * 0.34f,
+            intArrayOf(0xFF0E1628.toInt(), 0xEE060912.toInt(), 0x00060912),
+            floatArrayOf(0f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawOval(RectF(wf * 0.16f, carCy - 46f, wf * 0.84f, carCy + 54f), p)
+
+        // Решётка радиатора ("ноздри")
+        val grilleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+            color = 0x8894A3B8.toInt()
+        }
+        c.drawRoundRect(RectF(wf * 0.415f, carCy - 10f, wf * 0.492f, carCy + 14f), 6f, 6f, grilleP)
+        c.drawRoundRect(RectF(wf * 0.508f, carCy - 10f, wf * 0.585f, carCy + 14f), 6f, 6f, grilleP)
+
+        // 4 кольца Angel Eyes
+        val drlGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            color = 0xFF38BDF8.toInt()
+            alpha = 155
+            maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL)
+        }
+        val drlCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+            color = 0xFFEAF7FF.toInt()
+        }
+        val ringXs = floatArrayOf(wf * 0.285f, wf * 0.355f, wf * 0.645f, wf * 0.715f)
+        val ringR = wf * 0.032f
+        ringXs.forEach { rx ->
+            val oval = RectF(rx - ringR, carCy - ringR * 0.85f, rx + ringR, carCy + ringR * 0.85f)
+            c.drawArc(oval, -20f, 220f, false, drlGlow)
+            c.drawArc(oval, -20f, 220f, false, drlCore)
+        }
+
+        // Отражение фар на асфальте
+        p.shader = RadialGradient(
+            wf * 0.32f, carCy + 42f, wf * 0.16f,
+            intArrayOf(0x4000A8E8, 0x0000A8E8), null, Shader.TileMode.CLAMP
+        )
+        c.drawOval(RectF(wf * 0.16f, carCy + 24f, wf * 0.48f, carCy + 64f), p)
+        p.shader = RadialGradient(
+            wf * 0.68f, carCy + 42f, wf * 0.16f,
+            intArrayOf(0x4000A8E8, 0x0000A8E8), null, Shader.TileMode.CLAMP
+        )
+        c.drawOval(RectF(wf * 0.52f, carCy + 24f, wf * 0.84f, carCy + 64f), p)
+
+        // Заголовок на обложке
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
+            textAlign = Paint.Align.CENTER
+            textSize = wf * 0.118f
+            shader = LinearGradient(
+                wf * 0.18f, 0f, wf * 0.82f, 0f,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFD6F0FF.toInt(), 0xFF6CD4FF.toInt()),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawText("BIMMERDESK", wf * 0.5f, hf * 0.19f, brandPaint)
+
+        val subCoverPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            textSize = wf * 0.058f
+            letterSpacing = 0.22f
+            color = 0xCCFF6B81.toInt()
+        }
+        c.drawText("NIGHT DRIVE", wf * 0.5f, hf * 0.255f, subCoverPaint)
+
+        demoArtCache = bmp
+        return bmp
+    }
+
+    private fun drawNoMediaCard(canvas: Canvas, rect: RectF, theme: DashTheme, ms: MediaState, isPhone: Boolean) {
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            shader = RadialGradient(
+                rect.centerX(), rect.top + rect.height() * 0.36f, max(rect.width(), rect.height()) * 0.75f,
+                intArrayOf(
+                    when (theme.backdrop) {
+                        BackdropStyle.AMBER_GLOW -> 0xFF241206.toInt()
+                        BackdropStyle.BLUE_GLOW -> 0xFF0C1A2E.toInt()
+                        BackdropStyle.TRICOLOR -> 0xFF101929.toInt()
+                        BackdropStyle.NONE -> 0xFF161618.toInt()
+                    },
+                    (theme.cardGlass and 0x00FFFFFF) or 0xF2000000.toInt()
+                ),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(rect, bgPaint)
+
+        // Стильный винил с дорожками и нотой
+        val cx = rect.centerX()
+        val cy = rect.top + rect.height() * 0.40f
+        val outerR = min(rect.width(), rect.height() * 0.56f) * 0.36f
+
+        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = RadialGradient(
+                cx, cy, outerR,
+                intArrayOf(0xFF1B2332.toInt(), 0xFF0E131D.toInt(), 0xFF18202E.toInt()),
+                floatArrayOf(0f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(cx, cy, outerR, discPaint)
+
+        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.2f, outerR * 0.018f)
+            color = 0x26FFFFFF
+        }
+        canvas.drawCircle(cx, cy, outerR, grooveP)
+        canvas.drawCircle(cx, cy, outerR * 0.84f, grooveP)
+        canvas.drawCircle(cx, cy, outerR * 0.68f, grooveP)
+
+        val labelR = outerR * 0.40f
+        grooveP.color = (theme.accent and 0x00FFFFFF) or 0x66000000
+        grooveP.strokeWidth = max(2f, outerR * 0.032f)
+        canvas.drawCircle(cx, cy, labelR, grooveP)
+
+        // Иконка двойной ноты в центре винила
+        val noteColor = (theme.sub and 0x00FFFFFF) or 0xCC000000.toInt()
+        val noteStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(2.2f, labelR * 0.13f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = noteColor
+        }
+        val noteFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = noteColor
+        }
+        val nr = labelR * 0.18f
+        val x1 = cx - labelR * 0.24f
+        val x2 = cx + labelR * 0.22f
+        val y1 = cy + labelR * 0.24f
+        val y2 = cy + labelR * 0.16f
+        val top1 = cy - labelR * 0.26f
+        val top2 = cy - labelR * 0.34f
+        canvas.drawOval(RectF(x1 - nr * 1.15f, y1 - nr * 0.85f, x1 + nr * 1.15f, y1 + nr * 0.85f), noteFill)
+        canvas.drawOval(RectF(x2 - nr * 1.15f, y2 - nr * 0.85f, x2 + nr * 1.15f, y2 + nr * 0.85f), noteFill)
+        canvas.drawLine(x1 + nr * 0.85f, y1, x1 + nr * 0.85f, top1, noteStroke)
+        canvas.drawLine(x2 + nr * 0.85f, y2, x2 + nr * 0.85f, top2, noteStroke)
+        noteStroke.strokeWidth = max(3.2f, labelR * 0.18f)
+        canvas.drawLine(x1 + nr * 0.85f, top1, x2 + nr * 0.85f, top2, noteStroke)
+
+        // Заголовок и подзаголовок по центру снизу (без прогресс-бара)
+        val padX = rect.width() * 0.08f
+        val maxTextW = rect.width() - padX * 2f
+
+        var titleSize = if (isPhone) {
+            (rect.height() * 0.062f * fontScale).coerceIn(18f, rect.height() * 0.105f)
+        } else {
+            (rect.height() * 0.065f).coerceIn(18f, 32f)
+        }
+        headerPaint.textSize = titleSize
+        headerPaint.color = theme.text
+        headerPaint.textAlign = Paint.Align.CENTER
+        val tw = headerPaint.measureText(ms.title)
+        if (tw > maxTextW && tw > 0f) {
+            titleSize = max(titleSize * (maxTextW / tw), 14f)
+            headerPaint.textSize = titleSize
+        }
+        val titleY = rect.top + rect.height() * 0.77f
+        canvas.drawText(ms.title, cx, titleY, headerPaint)
+
+        var subSize = if (isPhone) {
+            (rect.height() * 0.042f * fontScale).coerceIn(13f, rect.height() * 0.070f)
+        } else {
+            (rect.height() * 0.044f).coerceIn(13f, 22f)
+        }
+        titlePaint.textSize = subSize
+        titlePaint.color = (theme.sub and 0x00FFFFFF) or 0xB8000000.toInt()
+        titlePaint.textAlign = Paint.Align.CENTER
+        val sw = titlePaint.measureText(ms.artist)
+        if (sw > maxTextW && sw > 0f) {
+            subSize = max(subSize * (maxTextW / sw), 11f)
+            titlePaint.textSize = subSize
+        }
+        val subY = titleY + subSize * 1.55f
+        canvas.drawText(ms.artist, cx, subY, titlePaint)
+    }
+
+    internal fun drawPlayerCard(canvas: Canvas, rect: RectF, theme: DashTheme, isPhone: Boolean = false) {
         val radius = min(rect.width(), rect.height()) * 0.065f
         val clipPath = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
 
@@ -354,20 +904,29 @@ class DashRenderer(private val ctx: Context) {
         canvas.drawRoundRect(rect, radius, radius, cardPaint)
 
         val ms = MediaManager.getState(ctx)
+        val isNoMedia = !ms.hasActiveSession && !Prefs.isDemoMode(ctx)
 
         canvas.save()
         canvas.clipPath(clipPath)
 
-        val artSize = min(rect.width(), rect.height() * 0.72f)
-        val artBottom = rect.top + artSize
-        val artRect = RectF(rect.left, rect.top, rect.right, artBottom)
+        if (isNoMedia) {
+            drawNoMediaCard(canvas, rect, theme, ms, isPhone)
+            canvas.restore()
+            borderPaint.color = theme.border
+            canvas.drawRoundRect(rect, radius, radius, borderPaint)
+            return
+        }
 
-        if (ms.art != null) {
-            drawBitmapCenterCrop(canvas, ms.art, artRect)
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
+        val artBmp = ms.art ?: if (Prefs.isDemoMode(ctx) && !ms.hasActiveSession) getDemoCoverArt() else null
+
+        // Обложка растягивается на весь блок плеера edge-to-edge
+        if (artBmp != null) {
+            drawBitmapCenterCrop(canvas, artBmp, rect)
         } else {
             val phPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             phPaint.shader = LinearGradient(
-                artRect.left, artRect.top, artRect.right, artRect.bottom,
+                rect.left, rect.top, rect.right, rect.bottom,
                 intArrayOf(
                     if (theme.backdrop == BackdropStyle.AMBER_GLOW) 0xFF2B1306.toInt() else 0xFF0E1D33.toInt(),
                     0xFF1A1025.toInt(),
@@ -375,11 +934,11 @@ class DashRenderer(private val ctx: Context) {
                 ),
                 null, Shader.TileMode.CLAMP
             )
-            canvas.drawRect(artRect, phPaint)
+            canvas.drawRect(rect, phPaint)
 
-            val ncx = artRect.centerX()
-            val ncy = artRect.centerY()
-            val nr = min(artRect.width(), artRect.height()) * 0.22f
+            val ncx = rect.centerX()
+            val ncy = rect.top + rect.height() * 0.38f
+            val nr = min(rect.width(), rect.height() * 0.65f) * 0.25f
             strokePaint.color = 0x35FFFFFF
             strokePaint.strokeWidth = 3f
             canvas.drawCircle(ncx, ncy, nr, strokePaint)
@@ -388,20 +947,18 @@ class DashRenderer(private val ctx: Context) {
             canvas.drawCircle(ncx, ncy, nr * 0.14f, fillPaint)
         }
 
-        val solidDark = (theme.cardGlass and 0x00FFFFFF) or 0xF0000000.toInt()
-        val midDark = (theme.cardGlass and 0x00FFFFFF) or 0x99000000.toInt()
-        val fadeTop = rect.top + artSize * 0.74f
-        val fadeBot = artBottom + 2f
+        // Плавная тёмная подложка внизу поверх обложки для контрастности текста
+        val solidDark = (theme.cardGlass and 0x00FFFFFF) or 0xF2000000.toInt()
+        val midDark = (theme.cardGlass and 0x00FFFFFF) or 0xB8000000.toInt()
+        val fadeTop = rect.top + rect.height() * 0.50f
         val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         fadePaint.shader = LinearGradient(
-            0f, fadeTop, 0f, fadeBot,
+            0f, fadeTop, 0f, rect.bottom,
             intArrayOf(0x00000000, midDark, solidDark),
-            floatArrayOf(0f, 0.62f, 1f),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(rect.left, fadeTop, rect.right, fadeBot, fadePaint)
-        fillPaint.color = solidDark
-        canvas.drawRect(rect.left, artBottom, rect.right, rect.bottom, fillPaint)
+        canvas.drawRect(rect.left, fadeTop, rect.right, rect.bottom, fadePaint)
 
         val padX = rect.width() * 0.075f
         val padB = rect.height() * 0.042f
@@ -413,7 +970,11 @@ class DashRenderer(private val ctx: Context) {
             if (ms.hasActiveSession) S.t(ctx, "Прямой эфир", "Live Stream") else ""
         }
 
-        val timeSize = (rect.height() * 0.040f).coerceIn(13f, 22f)
+        val timeSize = if (isPhone) {
+            (rect.height() * 0.038f * fontScale).coerceIn(13f, rect.height() * 0.068f)
+        } else {
+            (rect.height() * 0.040f).coerceIn(13f, 22f)
+        }
         unitPaint.textSize = timeSize
         unitPaint.color = theme.sub
         unitPaint.textAlign = Paint.Align.LEFT
@@ -439,7 +1000,11 @@ class DashRenderer(private val ctx: Context) {
         }
 
         val artistLine = listOf(ms.artist, ms.sourceName).filter { it.isNotBlank() }.joinToString(" • ")
-        val artistSize = (rect.height() * 0.046f).coerceIn(14f, 24f)
+        val artistSize = if (isPhone) {
+            (rect.height() * 0.044f * fontScale).coerceIn(14f, rect.height() * 0.078f)
+        } else {
+            (rect.height() * 0.046f).coerceIn(14f, 24f)
+        }
         titlePaint.textSize = artistSize
         titlePaint.color = theme.sub
         titlePaint.textAlign = Paint.Align.LEFT
@@ -447,7 +1012,11 @@ class DashRenderer(private val ctx: Context) {
         val ellipsizedArtist = TextUtils.ellipsize(artistLine, TextPaint(titlePaint), maxTextW, TextUtils.TruncateAt.END).toString()
         canvas.drawText(ellipsizedArtist, rect.left + padX, artistY, titlePaint)
 
-        val titleSize = (rect.height() * 0.060f).coerceIn(17f, 30f)
+        val titleSize = if (isPhone) {
+            (rect.height() * 0.058f * fontScale).coerceIn(16f, rect.height() * 0.105f)
+        } else {
+            (rect.height() * 0.060f).coerceIn(17f, 30f)
+        }
         headerPaint.textSize = titleSize
         headerPaint.color = theme.text
         headerPaint.textAlign = Paint.Align.LEFT
@@ -479,13 +1048,15 @@ class DashRenderer(private val ctx: Context) {
         rect: RectF,
         slotIds: List<String>,
         theme: DashTheme,
-        gap: Float
+        gap: Float,
+        isPhone: Boolean = false
     ) {
         val count = slotIds.size.coerceAtLeast(1)
         val cellW = (rect.width() - gap * (count - 1)) / count
         val radius = min(cellW, rect.height()) * 0.092f
         val tempColoring = Prefs.isTempColoring(ctx)
         val tankCap = Prefs.getTankCapacity(ctx)
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
 
         slotIds.forEachIndexed { idx, slotId ->
             val left = rect.left + idx * (cellW + gap)
@@ -506,7 +1077,11 @@ class DashRenderer(private val ctx: Context) {
             } else null
 
             // Крупный заголовок
-            var lblSize = (card.height() * 0.115f).coerceIn(18f, 36f)
+            var lblSize = if (isPhone) {
+                (card.height() * 0.105f * fontScale).coerceIn(14f, card.height() * 0.20f)
+            } else {
+                (card.height() * 0.115f).coerceIn(18f, 36f)
+            }
             titlePaint.textSize = lblSize
             titlePaint.color = theme.sub
             titlePaint.textAlign = Paint.Align.CENTER
@@ -659,7 +1234,11 @@ class DashRenderer(private val ctx: Context) {
 
                 // Маленькая подпись значения пика рядом с засечкой
                 val pkText = String.format(Locale.US, "%.2f", ObdManager.peakBoost)
-                val pkSize = (diameter * 0.105f).coerceIn(11f, 18f)
+                val pkSize = if (isPhone) {
+                    (diameter * 0.105f * fontScale).coerceIn(11f, diameter * 0.17f)
+                } else {
+                    (diameter * 0.105f).coerceIn(11f, 18f)
+                }
                 unitPaint.textSize = pkSize
                 unitPaint.textAlign = Paint.Align.CENTER
                 unitPaint.color = 0xFFE2E8F0.toInt()
@@ -677,9 +1256,13 @@ class DashRenderer(private val ctx: Context) {
             val (numStr, unitStr) = formatValueParts(slotId, rawVal)
             valPaint.textAlign = Paint.Align.CENTER
             valPaint.color = if (rawVal == null) theme.sub else theme.text
-            var vSize = (diameter * 0.29f).coerceAtLeast(18f)
+            var vSize = if (isPhone) {
+                (diameter * 0.29f * fontScale).coerceIn(16f, diameter * 0.44f)
+            } else {
+                (diameter * 0.29f).coerceAtLeast(18f)
+            }
             valPaint.textSize = vSize
-            val maxInnerW = diameter * 0.68f
+            val maxInnerW = diameter * (if (isPhone) 0.72f else 0.68f)
             val nw = valPaint.measureText(numStr)
             if (nw > maxInnerW && nw > 0f) {
                 vSize = max(vSize * (maxInnerW / nw), 14f)
@@ -689,7 +1272,11 @@ class DashRenderer(private val ctx: Context) {
             canvas.drawText(numStr, cx, valY, valPaint)
 
             if (unitStr.isNotEmpty()) {
-                val uSize = max(13f, diameter * 0.13f)
+                val uSize = if (isPhone) {
+                    (diameter * 0.13f * fontScale).coerceIn(12f, diameter * 0.22f)
+                } else {
+                    max(13f, diameter * 0.13f)
+                }
                 unitPaint.textAlign = Paint.Align.CENTER
                 unitPaint.textSize = uSize
                 unitPaint.color = theme.sub
@@ -698,11 +1285,12 @@ class DashRenderer(private val ctx: Context) {
         }
     }
 
-    private fun drawBottomSensorBar(
+    internal fun drawBottomSensorBar(
         canvas: Canvas,
         rect: RectF,
         slotIds: List<String>,
-        theme: DashTheme
+        theme: DashTheme,
+        isPhone: Boolean = false
     ) {
         val radius = min(rect.width(), rect.height()) * 0.19f
         cardPaint.color = theme.cardGlass
@@ -717,6 +1305,7 @@ class DashRenderer(private val ctx: Context) {
             strokeWidth = 1.4f
         }
         val tempColoring = Prefs.isTempColoring(ctx)
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
 
         slotIds.forEachIndexed { i, slotId ->
             val segLeft = rect.left + i * segW
@@ -731,7 +1320,11 @@ class DashRenderer(private val ctx: Context) {
             val rawVal = ObdManager.getValue(slotId)
 
             val maxW = segW * 0.88f
-            var lblSize = (rect.height() * 0.255f).coerceIn(17f, 32f)
+            var lblSize = if (isPhone) {
+                (rect.height() * 0.23f * fontScale).coerceIn(14f, rect.height() * 0.36f)
+            } else {
+                (rect.height() * 0.255f).coerceIn(17f, 32f)
+            }
             titlePaint.textSize = lblSize
             titlePaint.color = theme.sub
             titlePaint.textAlign = Paint.Align.CENTER
@@ -744,7 +1337,11 @@ class DashRenderer(private val ctx: Context) {
             canvas.drawText(title, cx, lblY, titlePaint)
 
             val (numStr, unitStr) = formatValueParts(slotId, rawVal)
-            var vSize = (rect.height() * 0.49f).coerceIn(24f, 62f)
+            var vSize = if (isPhone) {
+                (rect.height() * 0.42f * fontScale).coerceIn(20f, rect.height() * 0.60f)
+            } else {
+                (rect.height() * 0.49f).coerceIn(24f, 62f)
+            }
             var uSize = vSize * 0.48f
             valPaint.textSize = vSize
             unitPaint.textSize = uSize
@@ -781,10 +1378,11 @@ class DashRenderer(private val ctx: Context) {
         }
     }
 
-    // Компактная плитка Coolwalk (справа): 4, 6 или 8 карточек с нормальным масштабированием
-    private fun drawCompactCoolwalk(canvas: Canvas, area: RectF, theme: DashTheme) {
+    // Компактная плитка Coolwalk (справа) и портретный режим на смартфоне
+    private fun drawCompactCoolwalk(canvas: Canvas, area: RectF, theme: DashTheme, isPhone: Boolean = false) {
         val pad = min(area.width(), area.height()) * 0.036f
-        val headerH = max(40f, min(area.height() * 0.135f, 58f))
+        val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
+        val headerH = if (isPhone) max(64f, area.height() * 0.074f) else max(40f, min(area.height() * 0.135f, 58f))
         val hRect = RectF(area.left + pad, area.top + pad * 0.45f, area.right - pad, area.top + pad * 0.45f + headerH)
 
         val timeStr = timeFmt.format(Date())
@@ -795,15 +1393,20 @@ class DashRenderer(private val ctx: Context) {
             if (Prefs.isDemoMode(ctx)) "+1° ${S.weatherDesc(ctx, WeatherKind.CLOUDY)}" else ""
         }
 
-        var ts = (hRect.height() * 0.56f).coerceIn(18f, 34f)
+        var ts = if (isPhone) {
+            (hRect.height() * 0.48f * fontScale).coerceIn(18f, hRect.height() * 0.82f)
+        } else {
+            (hRect.height() * 0.56f).coerceIn(18f, 34f)
+        }
         headerPaint.textSize = ts
         headerPaint.color = theme.text
         headerPaint.textAlign = Paint.Align.LEFT
-        val iconR = ts * 0.42f
         if (weatherStr.isNotEmpty()) {
-            val ww = headerPaint.measureText(weatherStr) + iconR * 2.5f
-            val maxW = hRect.width() * 0.62f
-            if (ww > maxW && ww > 0f) ts = max(ts * (maxW / ww), 15f)
+            val totalHeaderW = headerPaint.measureText(timeStr) + headerPaint.measureText(weatherStr) + ts * 1.9f
+            val maxHeaderW = hRect.width() * 0.96f
+            if (totalHeaderW > maxHeaderW && totalHeaderW > 0f) {
+                ts = max(ts * (maxHeaderW / totalHeaderW), 15f)
+            }
         }
         headerPaint.textSize = ts
         val cy = hRect.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
@@ -851,16 +1454,40 @@ class DashRenderer(private val ctx: Context) {
             val sensorType = SensorType.byId(slotId)
             val title = S.slotShortTitle(ctx, slotId)
 
-            var lSize = (cellH * 0.23f).coerceIn(13f, 24f)
+            var lSize = if (isPhone) {
+                (cellH * 0.135f * fontScale).coerceIn(14f, cellH * 0.28f)
+            } else {
+                (cellH * 0.23f).coerceIn(13f, 24f)
+            }
+
+            // Пик наддува аккуратным полупрозрачным текстом в правом верхнем углу плитки
+            val hasBoostPeak = (sensorType == SensorType.BOOST && ObdManager.peakBoost > 0.08)
+            val peakStr = if (hasBoostPeak) {
+                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%.2f", ObdManager.peakBoost.coerceAtLeast(0.0))}"
+            } else ""
+            val peakReserve = if (hasBoostPeak) {
+                unitPaint.textSize = lSize * 0.78f
+                unitPaint.measureText(peakStr) + padX * 0.45f
+            } else 0f
+            val titleMaxW = (maxW - peakReserve).coerceAtLeast(maxW * 0.42f)
+
             titlePaint.textAlign = Paint.Align.LEFT
             titlePaint.color = theme.sub
             titlePaint.textSize = lSize
             val lw = titlePaint.measureText(title)
-            if (lw > maxW && lw > 0f) {
-                lSize = max(lSize * (maxW / lw), 11f)
+            if (lw > titleMaxW && lw > 0f) {
+                lSize = max(lSize * (titleMaxW / lw), 11f)
                 titlePaint.textSize = lSize
             }
-            canvas.drawText(title, card.left + padX, card.top + padY - titlePaint.ascent() * 0.85f, titlePaint)
+            val titleY = card.top + padY - titlePaint.ascent() * 0.85f
+            canvas.drawText(title, card.left + padX, titleY, titlePaint)
+
+            if (hasBoostPeak) {
+                unitPaint.textAlign = Paint.Align.RIGHT
+                unitPaint.textSize = lSize * 0.78f
+                unitPaint.color = (theme.sub and 0x00FFFFFF) or 0x8C000000.toInt()
+                canvas.drawText(peakStr, card.right - padX, titleY, unitPaint)
+            }
 
             val rawVal = ObdManager.getValue(slotId)
             val (numStr, unitStr) = formatValueParts(slotId, rawVal)
@@ -876,7 +1503,11 @@ class DashRenderer(private val ctx: Context) {
             }
             unitPaint.color = theme.sub
 
-            var vSize = (cellH * 0.44f).coerceIn(19f, 52f)
+            var vSize = if (isPhone) {
+                (cellH * 0.30f * fontScale).coerceIn(22f, cellH * 0.52f)
+            } else {
+                (cellH * 0.44f).coerceIn(19f, 52f)
+            }
             var uSize = vSize * 0.50f
             valPaint.textSize = vSize
             unitPaint.textSize = uSize
@@ -898,7 +1529,13 @@ class DashRenderer(private val ctx: Context) {
         }
     }
 
-    private fun drawClockOnly(canvas: Canvas, area: RectF, theme: DashTheme, isCompact: Boolean) {
+    private fun drawStandbyDashboard(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        isSmallTile: Boolean,
+        isPhone: Boolean
+    ) {
         val locale = if (Prefs.getLang(ctx) == AppLang.EN) Locale.US else Locale("ru")
         val dayFmt = SimpleDateFormat("EEEE", locale)
         val dateFmt = SimpleDateFormat("d MMMM", locale)
@@ -907,63 +1544,430 @@ class DashRenderer(private val ctx: Context) {
         val dayStr = dayFmt.format(now).uppercase(locale)
         val dateStr = dateFmt.format(now)
 
-        val cx = area.centerX()
-        val cy = area.centerY()
+        val isWide = !isSmallTile && area.width() >= area.height() * 1.25f && area.width() >= 520f
+        if (isWide) {
+            drawStandbyWide(canvas, area, theme, timeStr, dayStr, dateStr, isPhone)
+        } else {
+            drawStandbyCompact(canvas, area, theme, timeStr, dayStr, dateStr, isPhone)
+        }
 
-        var clockSize = min(area.height() * 0.34f, area.width() * 0.28f)
+        if (ObdManager.state == ObdManager.State.CONNECTING) {
+            subPaint.textAlign = Paint.Align.CENTER
+            subPaint.letterSpacing = 0f
+            subPaint.textSize = max(14f, min(area.height() * 0.036f, 20f))
+            subPaint.color = (theme.sub and 0x00FFFFFF) or (0xB8 shl 24)
+            canvas.drawText(
+                S.t(ctx, "Подключение к OBD...", "Connecting to OBD..."),
+                area.centerX(),
+                area.bottom - max(12f, area.height() * 0.028f),
+                subPaint
+            )
+        }
+    }
+
+    private fun drawStandbyWide(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        timeStr: String,
+        dayStr: String,
+        dateStr: String,
+        isPhone: Boolean
+    ) {
+        val padX = min(area.width() * 0.055f, 76f)
+        val padY = min(area.height() * 0.085f, 44f)
+        val inner = RectF(area.left + padX, area.top + padY, area.right - padX, area.bottom - padY)
+
+        val leftW = inner.width() * 0.50f
+        val colGap = inner.width() * 0.045f
+        val leftRect = RectF(inner.left, inner.top, inner.left + leftW, inner.bottom)
+        val rightRect = RectF(inner.left + leftW + colGap, inner.top, inner.right, inner.bottom)
+
+        val phoneScale = if (isPhone) Prefs.getPhoneFontScale(ctx).coerceIn(0.85f, 1.20f) else 1f
+
+        // 1. Левая колонка: крупные часы, акцентная M-полоска, день недели и дата
+        var clockSize = min(inner.height() * 0.44f, leftRect.width() * 0.36f) * phoneScale
+        clockPaint.textAlign = Paint.Align.LEFT
         clockPaint.textSize = clockSize
         val cw = clockPaint.measureText(timeStr)
-        if (cw > area.width() * 0.86f) {
-            clockSize *= (area.width() * 0.86f / cw)
+        if (cw > leftRect.width() * 0.94f && cw > 0f) {
+            clockSize *= (leftRect.width() * 0.94f / cw)
             clockPaint.textSize = clockSize
         }
-        clockPaint.color = theme.text
-        canvas.drawText(timeStr, cx, cy - area.height() * 0.04f, clockPaint)
+        val clockBounds = Rect()
+        clockPaint.getTextBounds(timeStr, 0, timeStr.length, clockBounds)
+        val clockH = clockBounds.height().toFloat().coerceAtLeast(clockSize * 0.72f)
 
-        val lineW = min(area.width() * 0.24f, 132f)
-        val lineY = cy + area.height() * 0.03f
+        val barH = max(4.5f, min(inner.height() * 0.012f, 6.5f))
+        val barW = min(leftRect.width() * 0.42f, 184f)
+
+        var daySize = (min(inner.height() * 0.072f, 34f) * phoneScale).coerceIn(18f, 42f)
+        subPaint.textAlign = Paint.Align.LEFT
+        subPaint.letterSpacing = 0.08f
+        subPaint.textSize = daySize
+        val dw = subPaint.measureText(dayStr)
+        if (dw > leftRect.width() * 0.94f && dw > 0f) {
+            daySize *= (leftRect.width() * 0.94f / dw)
+            subPaint.textSize = daySize
+        }
+        val dayBounds = Rect()
+        subPaint.getTextBounds(dayStr, 0, dayStr.length, dayBounds)
+        val dayH = dayBounds.height().toFloat().coerceAtLeast(daySize * 0.75f)
+
+        var dateSize = (daySize * 0.86f).coerceAtLeast(16f)
+        unitPaint.textAlign = Paint.Align.LEFT
+        unitPaint.textSize = dateSize
+        val dtw = unitPaint.measureText(dateStr)
+        if (dtw > leftRect.width() * 0.94f && dtw > 0f) {
+            dateSize *= (leftRect.width() * 0.94f / dtw)
+            unitPaint.textSize = dateSize
+        }
+        val dateBounds = Rect()
+        unitPaint.getTextBounds(dateStr, 0, dateStr.length, dateBounds)
+        val dateH = dateBounds.height().toFloat().coerceAtLeast(dateSize * 0.75f)
+
+        val gap1 = inner.height() * 0.055f
+        val gap2 = inner.height() * 0.068f
+        val gap3 = inner.height() * 0.032f
+        val totalH = clockH + gap1 + barH + gap2 + dayH + gap3 + dateH
+
+        var y = leftRect.centerY() - totalH / 2f
+        val x = leftRect.left
+
+        clockPaint.color = theme.text
+        canvas.drawText(timeStr, x, y - clockBounds.top, clockPaint)
+        y += clockH + gap1
+
+        drawStandbyAccentBar(canvas, x, y, barW, barH, theme)
+        y += barH + gap2
+
+        subPaint.color = theme.text
+        canvas.drawText(dayStr, x, y - dayBounds.top, subPaint)
+        subPaint.letterSpacing = 0f
+        y += dayH + gap3
+
+        unitPaint.color = theme.sub
+        canvas.drawText(dateStr, x, y - dateBounds.top, unitPaint)
+
+        // Восстанавливаем textAlign по умолчанию
+        clockPaint.textAlign = Paint.Align.CENTER
+        subPaint.textAlign = Paint.Align.CENTER
+
+        // 2. Правая колонка: стильная стеклянная карточка погоды
+        val cardW = min(rightRect.width(), 540f)
+        val cardH = min(inner.height() * 0.86f, 340f).coerceAtLeast(min(inner.height(), 190f))
+        val card = RectF(
+            rightRect.centerX() - cardW / 2f,
+            rightRect.centerY() - cardH / 2f,
+            rightRect.centerX() + cardW / 2f,
+            rightRect.centerY() + cardH / 2f
+        )
+        drawStandbyWeatherCard(canvas, card, theme, compactSingleRow = false)
+    }
+
+    private fun drawStandbyCompact(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        timeStr: String,
+        dayStr: String,
+        dateStr: String,
+        isPhone: Boolean
+    ) {
+        val padX = min(area.width() * 0.06f, 36f)
+        val padY = min(area.height() * 0.055f, 36f)
+        val inner = RectF(area.left + padX, area.top + padY, area.right - padX, area.bottom - padY)
+        val cx = inner.centerX()
+        val isTallPortrait = inner.height() > inner.width() * 1.20f
+        val phoneScale = if (isPhone) Prefs.getPhoneFontScale(ctx).coerceIn(0.85f, 1.20f) else 1f
+
+        var clockSize = min(inner.height() * (if (isTallPortrait) 0.22f else 0.30f), inner.width() * 0.32f) * phoneScale
+        clockPaint.textAlign = Paint.Align.CENTER
+        clockPaint.textSize = clockSize
+        val cw = clockPaint.measureText(timeStr)
+        if (cw > inner.width() * 0.90f && cw > 0f) {
+            clockSize *= (inner.width() * 0.90f / cw)
+            clockPaint.textSize = clockSize
+        }
+        val clockBounds = Rect()
+        clockPaint.getTextBounds(timeStr, 0, timeStr.length, clockBounds)
+        val clockH = clockBounds.height().toFloat().coerceAtLeast(clockSize * 0.72f)
+
+        val barH = max(4f, min(inner.height() * 0.009f, 5.5f))
+        val barW = min(inner.width() * 0.34f, 140f)
+
+        val combineDateLine = !isTallPortrait
+        val dayLineText = if (combineDateLine) "$dayStr  •  $dateStr" else dayStr
+        var daySize = (min(inner.height() * (if (isTallPortrait) 0.042f else 0.068f), 30f) * phoneScale).coerceIn(15f, 34f)
+        subPaint.textAlign = Paint.Align.CENTER
+        subPaint.letterSpacing = if (combineDateLine) 0.03f else 0.08f
+        subPaint.textSize = daySize
+        val dw = subPaint.measureText(dayLineText)
+        if (dw > inner.width() * 0.92f && dw > 0f) {
+            daySize *= (inner.width() * 0.92f / dw)
+            subPaint.textSize = daySize
+        }
+        val dayBounds = Rect()
+        subPaint.getTextBounds(dayLineText, 0, dayLineText.length, dayBounds)
+        val dayH = dayBounds.height().toFloat().coerceAtLeast(daySize * 0.75f)
+
+        var dateSize = (daySize * 0.88f).coerceAtLeast(15f)
+        var dateH = 0f
+        val dateBounds = Rect()
+        if (!combineDateLine) {
+            unitPaint.textAlign = Paint.Align.CENTER
+            unitPaint.textSize = dateSize
+            val dtw = unitPaint.measureText(dateStr)
+            if (dtw > inner.width() * 0.90f && dtw > 0f) {
+                dateSize *= (inner.width() * 0.90f / dtw)
+                unitPaint.textSize = dateSize
+            }
+            unitPaint.getTextBounds(dateStr, 0, dateStr.length, dateBounds)
+            dateH = dateBounds.height().toFloat().coerceAtLeast(dateSize * 0.75f)
+        }
+
+        val cardW = min(inner.width() * 0.94f, 460f)
+        val cardH = if (isTallPortrait) {
+            min(inner.height() * 0.36f, 290f).coerceAtLeast(190f)
+        } else {
+            min(inner.height() * 0.24f, 92f).coerceAtLeast(58f)
+        }
+
+        val gap1 = inner.height() * (if (isTallPortrait) 0.035f else 0.045f)
+        val gap2 = inner.height() * (if (isTallPortrait) 0.038f else 0.055f)
+        val gap3 = if (combineDateLine) 0f else inner.height() * 0.020f
+        val gap4 = inner.height() * (if (isTallPortrait) 0.055f else 0.065f)
+        val totalH = clockH + gap1 + barH + gap2 + dayH + gap3 + dateH + gap4 + cardH
+
+        var y = inner.centerY() - totalH / 2f
+
+        clockPaint.color = theme.text
+        canvas.drawText(timeStr, cx, y - clockBounds.top, clockPaint)
+        y += clockH + gap1
+
+        drawStandbyAccentBar(canvas, cx - barW / 2f, y, barW, barH, theme)
+        y += barH + gap2
+
+        subPaint.color = theme.text
+        canvas.drawText(dayLineText, cx, y - dayBounds.top, subPaint)
+        subPaint.letterSpacing = 0f
+        y += dayH + gap3
+
+        if (!combineDateLine) {
+            unitPaint.color = theme.sub
+            canvas.drawText(dateStr, cx, y - dateBounds.top, unitPaint)
+            y += dateH
+        }
+        y += gap4
+
+        val card = RectF(cx - cardW / 2f, y, cx + cardW / 2f, y + cardH)
+        drawStandbyWeatherCard(canvas, card, theme, compactSingleRow = !isTallPortrait)
+        unitPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawStandbyAccentBar(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        theme: DashTheme
+    ) {
+        val r = height / 2f
+        val rect = RectF(left, top, left + width, top + height)
         if (theme.backdrop == BackdropStyle.TRICOLOR) {
-            val seg = lineW / 3f
-            val left = cx - lineW / 2f
+            val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val seg = width / 3f
             fillPaint.color = mLightBlue
-            canvas.drawRect(left, lineY, left + seg, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left, top, left + seg, top + height, fillPaint)
             fillPaint.color = mDarkBlue
-            canvas.drawRect(left + seg, lineY, left + seg * 2f, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left + seg, top, left + seg * 2f, top + height, fillPaint)
             fillPaint.color = mRed
-            canvas.drawRect(left + seg * 2f, lineY, left + lineW, lineY + 4.5f, fillPaint)
+            canvas.drawRect(left + seg * 2f, top, left + width, top + height, fillPaint)
+            canvas.restore()
         } else {
             fillPaint.color = theme.accent
-            canvas.drawRoundRect(RectF(cx - lineW / 2f, lineY, cx + lineW / 2f, lineY + 4f), 2f, 2f, fillPaint)
+            canvas.drawRoundRect(rect, r, r, fillPaint)
         }
+    }
 
-        val daySize = max(20f, min(area.height() * 0.075f, 34f))
-        subPaint.textSize = daySize
-        subPaint.color = theme.text
-        canvas.drawText(dayStr, cx, lineY + daySize * 1.55f, subPaint)
+    private fun drawStandbyWeatherCard(
+        canvas: Canvas,
+        card: RectF,
+        theme: DashTheme,
+        compactSingleRow: Boolean
+    ) {
+        val radius = min(card.height() * (if (compactSingleRow) 0.28f else 0.11f), 26f)
+        val glassAlpha = if (theme.backdrop == BackdropStyle.NONE) {
+            Color.alpha(theme.cardGlass)
+        } else {
+            min(Color.alpha(theme.cardGlass), 164)
+        }
+        cardPaint.color = (theme.cardGlass and 0x00FFFFFF) or (glassAlpha shl 24)
+        canvas.drawRoundRect(card, radius, radius, cardPaint)
 
-        subPaint.textSize = daySize * 0.88f
-        subPaint.color = theme.sub
-        canvas.drawText(dateStr, cx, lineY + daySize * 2.75f, subPaint)
+        borderPaint.color = theme.border
+        borderPaint.strokeWidth = 1.5f
+        canvas.drawRoundRect(card, radius, radius, borderPaint)
 
         val w = WeatherManager.current
-        if (w != null) {
-            val sign = if (w.tempC > 0) "+" else ""
-            subPaint.textSize = max(20f, daySize * 0.95f)
-            subPaint.color = theme.accent
-            canvas.drawText("$sign${w.tempC}°C  •  ${S.weatherDesc(ctx, w.kind)}", cx, lineY + daySize * 4.15f, subPaint)
+        val city = Prefs.getCity(ctx)
+        val kind = w?.kind ?: WeatherKind.CLOUDY
+        val tempStr = if (w != null) {
+            "${if (w.tempC > 0) "+" else ""}${w.tempC}°"
+        } else {
+            "--°"
+        }
+        val descStr = if (w != null) S.weatherDesc(ctx, w.kind) else S.t(ctx, "Обновление погоды...", "Updating weather...")
+
+        if (compactSingleRow) {
+            val padX = card.width() * 0.06f
+            val iconR = min(card.height() * 0.28f, 20f).coerceAtLeast(11f)
+            val iconCx = card.left + padX + iconR
+            val iconCy = card.centerY()
+            drawWeatherIcon(canvas, iconCx, iconCy, iconR, kind, theme.accent)
+
+            val textX = iconCx + iconR * 1.45f
+            val maxTextW = (card.right - padX - textX).coerceAtLeast(40f)
+            val lineText = if (w != null) "$tempStr  $descStr" else "$tempStr  $city"
+
+            var ts = min(card.height() * 0.36f, 28f).coerceAtLeast(15f)
+            headerPaint.textAlign = Paint.Align.LEFT
+            headerPaint.textSize = ts
+            val tw = headerPaint.measureText(lineText)
+            if (tw > maxTextW && tw > 0f) {
+                ts = max(ts * (maxTextW / tw), 13f)
+                headerPaint.textSize = ts
+            }
+            headerPaint.color = theme.text
+            val cy = card.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+            canvas.drawText(lineText, textX, cy, headerPaint)
+            return
         }
 
-        if (!isCompact) {
-            subPaint.textSize = max(16f, daySize * 0.65f)
-            subPaint.color = theme.sub
-            canvas.drawText("OBD: ${ObdManager.getStatusText(ctx)}", cx, area.bottom - 22f, subPaint)
+        val padX = card.width() * 0.075f
+        val padY = card.height() * 0.095f
+        val innerL = card.left + padX
+        val innerR = card.right - padX
+        val innerW = (innerR - innerL).coerceAtLeast(60f)
+
+        val hourly = w?.hourly?.take(4).orEmpty()
+        val showHourly = hourly.isNotEmpty() && card.height() >= 195f
+
+        val topZoneBottom = card.top + padY + (card.height() - padY * 2f) * (if (showHourly) 0.44f else 0.62f)
+        val topCenterY = (card.top + padY + topZoneBottom) / 2f
+
+        // Иконка погоды
+        val iconR = min((topZoneBottom - card.top - padY) * 0.34f, 30f).coerceAtLeast(16f)
+        val iconCx = innerL + iconR * 1.05f
+        drawWeatherIcon(canvas, iconCx, topCenterY, iconR, kind, theme.accent)
+
+        // Температура
+        val tempX = iconCx + iconR * 1.55f
+        var tempSize = min((topZoneBottom - card.top - padY) * 0.62f, 58f).coerceAtLeast(28f)
+        valPaint.textAlign = Paint.Align.LEFT
+        valPaint.textSize = tempSize
+        val tempW = valPaint.measureText(tempStr)
+        if (tempW > innerW * 0.38f && tempW > 0f) {
+            tempSize *= (innerW * 0.38f / tempW)
+            valPaint.textSize = tempSize
+        }
+        valPaint.color = theme.text
+        val tempBaseline = topCenterY - (valPaint.descent() + valPaint.ascent()) / 2f
+        canvas.drawText(tempStr, tempX, tempBaseline, valPaint)
+
+        // Описание и город справа от температуры
+        val metaX = tempX + valPaint.measureText(tempStr) + card.width() * 0.045f
+        val metaMaxW = (innerR - metaX).coerceAtLeast(40f)
+        var descSize = min(tempSize * 0.42f, 24f).coerceAtLeast(14f)
+        headerPaint.textAlign = Paint.Align.LEFT
+        headerPaint.textSize = descSize
+        val descW = headerPaint.measureText(descStr)
+        if (descW > metaMaxW && descW > 0f) {
+            descSize = max(descSize * (metaMaxW / descW), 13f)
+            headerPaint.textSize = descSize
+        }
+        headerPaint.color = theme.text
+        val descY = topCenterY - descSize * 0.18f
+        canvas.drawText(descStr, metaX, descY, headerPaint)
+
+        var citySize = (descSize * 0.84f).coerceAtLeast(13f)
+        unitPaint.textAlign = Paint.Align.LEFT
+        unitPaint.textSize = citySize
+        val cityW = unitPaint.measureText(city)
+        if (cityW > metaMaxW && cityW > 0f) {
+            citySize = max(citySize * (metaMaxW / cityW), 12f)
+            unitPaint.textSize = citySize
+        }
+        unitPaint.color = theme.sub
+        val cityY = topCenterY + citySize * 1.15f
+        canvas.drawText(city, metaX, cityY, unitPaint)
+
+        // Средняя строка с деталями погоды
+        val metricsY = if (showHourly) {
+            topZoneBottom + (card.height() - padY * 2f) * 0.12f
+        } else {
+            card.bottom - padY - 12f
+        }
+        if (w != null) {
+            val fSign = if (w.feelsLikeC > 0) "+" else ""
+            val feels = S.t(ctx, "Ощущается $fSign${w.feelsLikeC}°", "Feels $fSign${w.feelsLikeC}°")
+            val metricsStr = "$feels  •  ${w.windMs} ${S.unitMs(ctx)}  •  ${w.humidity}%"
+            var mSize = min(card.height() * 0.068f, 20f).coerceAtLeast(13f)
+            unitPaint.textAlign = Paint.Align.LEFT
+            unitPaint.textSize = mSize
+            val mw = unitPaint.measureText(metricsStr)
+            if (mw > innerW && mw > 0f) {
+                mSize = max(mSize * (innerW / mw), 11f)
+                unitPaint.textSize = mSize
+            }
+            unitPaint.color = theme.sub
+            canvas.drawText(metricsStr, innerL, metricsY, unitPaint)
+        }
+
+        // Почасовой прогноз снизу карточки
+        if (showHourly) {
+            val dividerY = metricsY + card.height() * 0.055f
+            borderPaint.color = theme.border
+            borderPaint.strokeWidth = 1.2f
+            canvas.drawLine(innerL, dividerY, innerR, dividerY, borderPaint)
+
+            val stripTop = dividerY + card.height() * 0.045f
+            val stripBottom = card.bottom - padY * 0.75f
+            val stripH = (stripBottom - stripTop).coerceAtLeast(36f)
+            val colW = innerW / hourly.size.toFloat()
+
+            val hLabelSize = min(stripH * 0.24f, 16f).coerceAtLeast(11f)
+            val hTempSize = min(stripH * 0.28f, 19f).coerceAtLeast(13f)
+            val hIconR = min(stripH * 0.16f, 11f).coerceAtLeast(7f)
+
+            hourly.forEachIndexed { idx, pt ->
+                val sx = innerL + colW * (idx + 0.5f)
+                unitPaint.textAlign = Paint.Align.CENTER
+                unitPaint.textSize = hLabelSize
+                unitPaint.color = theme.sub
+                canvas.drawText(pt.hourLabel, sx, stripTop + hLabelSize, unitPaint)
+
+                val iconCy = stripTop + stripH * 0.52f
+                drawWeatherIcon(canvas, sx, iconCy, hIconR, pt.kind, theme.text)
+
+                val pSign = if (pt.tempC > 0) "+" else ""
+                subPaint.textAlign = Paint.Align.CENTER
+                subPaint.letterSpacing = 0f
+                subPaint.textSize = hTempSize
+                subPaint.color = theme.text
+                canvas.drawText("$pSign${pt.tempC}°", sx, stripBottom - 2f, subPaint)
+            }
+            unitPaint.textAlign = Paint.Align.LEFT
         }
     }
 
     // Плавная градация для рабочих температур:
     // <= 54°C: чистый голубой -> 54..66°C: мягкий переход через светлое золото в рабочий амбер ->
     // 66..104°C: тёплый амбер -> 104..114°C: плавный переход в красный -> >= 114°C: красный
-    private fun computeSmoothThermalColor(tempC: Double): Int {
+    internal fun computeSmoothThermalColor(tempC: Double): Int {
         return when {
             tempC <= 54.0 -> mLightBlue
             tempC < 60.0 -> lerpColor(mLightBlue, warmGoldMid, ((tempC - 54.0) / 6.0).toFloat())
@@ -982,7 +1986,7 @@ class DashRenderer(private val ctx: Context) {
         return Color.rgb(r, g, b)
     }
 
-    private fun computeGaugeProgress(slotId: String, v: Double?, tankCap: Double): Float {
+    internal fun computeGaugeProgress(slotId: String, v: Double?, tankCap: Double): Float {
         if (v == null) return 0f
         val st = SensorType.byId(slotId)
         if (st != null) {
@@ -1006,6 +2010,11 @@ class DashRenderer(private val ctx: Context) {
                 SensorType.AFR -> ((v - 10.0) / 8.0).coerceIn(0.0, 1.0).toFloat()
                 SensorType.MAF -> (v / 250.0).coerceIn(0.0, 1.0).toFloat()
                 SensorType.BARO -> ((v - 85.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.STFT, SensorType.LTFT -> ((v + 25.0) / 50.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.PEDAL -> (v / 100.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.ABS_LOAD -> (v / 160.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.EGT -> ((v - 100.0) / 900.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.GEAR -> (v / 8.0).coerceIn(0.0, 1.0).toFloat()
             }
         }
         val cs = Prefs.findCustomSensor(ctx, slotId) ?: return 0f
@@ -1013,13 +2022,13 @@ class DashRenderer(private val ctx: Context) {
         return ((v - cs.minVal) / span).coerceIn(0.0, 1.0).toFloat()
     }
 
-    private fun formatValueParts(slotId: String, v: Double?): Pair<String, String> {
+    internal fun formatValueParts(slotId: String, v: Double?): Pair<String, String> {
         if (v == null) return Pair("--", "")
         val st = SensorType.byId(slotId)
         if (st != null) {
             return when (st) {
                 SensorType.COOLANT, SensorType.OIL, SensorType.INTAKE, SensorType.AMBIENT,
-                SensorType.ATF, SensorType.CABIN, SensorType.CATALYST ->
+                SensorType.ATF, SensorType.CABIN, SensorType.CATALYST, SensorType.EGT ->
                     Pair("${v.roundToInt()}", "°C")
                 SensorType.FUEL_FREE, SensorType.FUEL_REM ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitLiters(ctx))
@@ -1028,9 +2037,12 @@ class DashRenderer(private val ctx: Context) {
                 SensorType.FUEL_TRIP, SensorType.FUEL_AVG ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitL100(ctx))
                 SensorType.BOOST ->
-                    Pair(String.format(Locale.US, "%+.2f", v), "bar")
-                SensorType.LOAD, SensorType.THROTTLE, SensorType.TORQUE_PCT ->
+                    Pair(String.format(Locale.US, "%.2f", v.coerceAtLeast(0.0)), "bar")
+                SensorType.LOAD, SensorType.THROTTLE, SensorType.TORQUE_PCT,
+                SensorType.PEDAL, SensorType.ABS_LOAD ->
                     Pair("${v.roundToInt()}", "%")
+                SensorType.STFT, SensorType.LTFT ->
+                    Pair(String.format(Locale.US, "%+.1f", v), "%")
                 SensorType.VOLTAGE ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitVolt(ctx))
                 SensorType.RPM ->
@@ -1047,6 +2059,8 @@ class DashRenderer(private val ctx: Context) {
                     Pair(String.format(Locale.US, "%.1f", v), S.unitGs(ctx))
                 SensorType.BARO ->
                     Pair("${v.roundToInt()}", S.unitKpa(ctx))
+                SensorType.GEAR ->
+                    Pair(if (v.roundToInt() in 1..8) "D${v.roundToInt()}" else "N", "")
             }
         }
         val cs = Prefs.findCustomSensor(ctx, slotId)

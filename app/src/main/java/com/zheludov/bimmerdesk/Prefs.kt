@@ -22,9 +22,9 @@ enum class CarProfile(
     val defaultCabinOffset: Double,
     val supportsBmwUds: Boolean
 ) {
+    E_SERIES("e_series", "18", "221940", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     F_SERIES("f_series", "18", "22DA12", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     G_SERIES("g_series", "18", "22DA12", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
-    E_SERIES("e_series", "18", "221940", 1.0, -48.0, "78", "22D95C", 1.0, 0.0, true),
     GENERIC_OBD("generic", "", "", 1.0, 0.0, "", "", 1.0, 0.0, false)
 }
 
@@ -57,7 +57,13 @@ enum class SensorType(
     AFR("afr", false, false, true),
     MAF("maf", false, false, true),
     BARO("baro", false, false, false),
-    VOLTAGE("voltage", false, false, false);
+    VOLTAGE("voltage", false, false, false),
+    STFT("stft", false, false, true),
+    LTFT("ltft", false, false, false),
+    PEDAL("pedal", false, false, true),
+    ABS_LOAD("abs_load", false, false, true),
+    EGT("egt", true, false, false),
+    GEAR("gear", false, false, true);
 
     companion object {
         fun byId(id: String): SensorType? = values().firstOrNull { it.id == id }
@@ -77,7 +83,21 @@ data class CustomSensor(
     val maxVal: Double
 )
 
-enum class PhoneOrientation(val id: String) { LANDSCAPE("landscape"), PORTRAIT("portrait"), AUTO("auto") }
+enum class PhoneOrientation(val id: String) { AUTO("auto"), LANDSCAPE("landscape"), PORTRAIT("portrait") }
+
+enum class DashStyle(val id: String) {
+    STANDARD("standard"),
+    MINIMAL("minimal"),
+    CONTRAST("contrast")
+}
+
+enum class DashMode(val id: String) {
+    TELEMETRY("telemetry"),
+    LOUNGE("lounge"),
+    SPORT_DRAG("sport_drag"),
+    DYNO("dyno"),
+    VIDEO("video")
+}
 
 enum class BackdropStyle { TRICOLOR, AMBER_GLOW, BLUE_GLOW, NONE }
 
@@ -180,6 +200,16 @@ object Prefs {
 
     fun setTheme(ctx: Context, theme: DashTheme) {
         sp(ctx).edit().putInt("theme_v1", theme.ordinal).apply()
+        notifyChanged()
+    }
+
+    fun getStyle(ctx: Context): DashStyle {
+        val id = sp(ctx).getString("dash_style_v1", DashStyle.STANDARD.id) ?: DashStyle.STANDARD.id
+        return DashStyle.values().firstOrNull { it.id == id } ?: DashStyle.STANDARD
+    }
+
+    fun setStyle(ctx: Context, style: DashStyle) {
+        sp(ctx).edit().putString("dash_style_v1", style.id).apply()
         notifyChanged()
     }
 
@@ -350,6 +380,9 @@ object Prefs {
     fun isShowPlayer(ctx: Context): Boolean = sp(ctx).getBoolean("show_player", true)
     fun setShowPlayer(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("show_player", v).apply(); notifyChanged() }
 
+    fun isPlayerFullscreenWithoutObd(ctx: Context): Boolean = sp(ctx).getBoolean("player_full_no_obd", true)
+    fun setPlayerFullscreenWithoutObd(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("player_full_no_obd", v).apply(); notifyChanged() }
+
     fun isAutoConnect(ctx: Context): Boolean = sp(ctx).getBoolean("auto_connect", true)
     fun setAutoConnect(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("auto_connect", v).apply(); notifyChanged() }
 
@@ -359,11 +392,60 @@ object Prefs {
     fun isDemoMode(ctx: Context): Boolean = sp(ctx).getBoolean("demo_mode", false)
     fun setDemoMode(ctx: Context, v: Boolean) { sp(ctx).edit().putBoolean("demo_mode", v).apply(); notifyChanged() }
 
+    fun getSupportedSensors(ctx: Context): Set<String> {
+        val raw = sp(ctx).getString("supported_sensors", "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun setSupportedSensors(ctx: Context, ids: Set<String>) {
+        sp(ctx).edit().putString("supported_sensors", ids.joinToString(",")).apply()
+        notifyChanged()
+    }
+
+    fun mergeSupportedSensors(ctx: Context, newIds: Set<String>) {
+        if (newIds.isEmpty()) return
+        val cur = getSupportedSensors(ctx)
+        val merged = cur + newIds
+        if (merged.size != cur.size) {
+            setSupportedSensors(ctx, merged)
+        }
+    }
+
+    fun getLastScannedAdapter(ctx: Context): String =
+        sp(ctx).getString("last_car_adapter", "") ?: ""
+
+    fun setLastScannedCar(ctx: Context, adapterName: String, ids: Set<String>) {
+        sp(ctx).edit()
+            .putString("supported_sensors", ids.joinToString(","))
+            .putString("last_car_adapter", adapterName.trim())
+            .putLong("last_car_scan_ts", System.currentTimeMillis())
+            .apply()
+        notifyChanged()
+    }
+
+    fun clearLastCarProfile(ctx: Context) {
+        sp(ctx).edit()
+            .remove("supported_sensors")
+            .remove("last_car_adapter")
+            .remove("last_car_scan_ts")
+            .apply()
+        notifyChanged()
+    }
+
     // Ориентация дашборда на смартфоне
     fun getPhoneOrientation(ctx: Context): PhoneOrientation {
-        val id = sp(ctx).getString("phone_orient", PhoneOrientation.LANDSCAPE.id) ?: PhoneOrientation.LANDSCAPE.id
-        return PhoneOrientation.values().firstOrNull { it.id == id } ?: PhoneOrientation.LANDSCAPE
+        val id = sp(ctx).getString("phone_orient", PhoneOrientation.AUTO.id) ?: PhoneOrientation.AUTO.id
+        return PhoneOrientation.values().firstOrNull { it.id == id } ?: PhoneOrientation.AUTO
     }
+    fun getPhoneFontScale(ctx: Context): Float =
+        sp(ctx).getFloat("phone_font_scale", 1.0f).coerceIn(0.7f, 2.0f)
+
+    fun setPhoneFontScale(ctx: Context, scale: Float) {
+        val clamped = (kotlin.math.round(scale.coerceIn(0.7f, 2.0f) * 10f) / 10f)
+        sp(ctx).edit().putFloat("phone_font_scale", clamped).apply()
+        notifyChanged()
+    }
+
     fun setPhoneOrientation(ctx: Context, orient: PhoneOrientation) {
         sp(ctx).edit().putString("phone_orient", orient.id).apply()
         notifyChanged()
@@ -464,5 +546,205 @@ object Prefs {
 
     fun setCachedCoords(ctx: Context, lat: Double, lon: Double) {
         sp(ctx).edit().putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).apply()
+    }
+
+    // === Experimental: Режимы экрана, пресеты, видео/IPTV, спорт/драг ===
+
+    fun getDashMode(ctx: Context): DashMode {
+        val raw = sp(ctx).getString("dash_mode", DashMode.TELEMETRY.id) ?: DashMode.TELEMETRY.id
+        val id = if (raw == "iptv") DashMode.VIDEO.id else raw
+        return DashMode.values().firstOrNull { it.id == id } ?: DashMode.TELEMETRY
+    }
+
+    fun setDashMode(ctx: Context, mode: DashMode) {
+        val prev = getDashMode(ctx)
+        sp(ctx).edit().putString("dash_mode", mode.id).apply()
+        if (prev == DashMode.VIDEO && mode != DashMode.VIDEO) {
+            VideoEngine.stop()
+        }
+        notifyChanged()
+    }
+
+    fun cycleNextDashMode(ctx: Context): DashMode {
+        val all = DashMode.values()
+        val cur = getDashMode(ctx)
+        var idx = (all.indexOf(cur) + 1) % all.size
+        if (!ObdManager.isActiveOrDemo(ctx) && cur == DashMode.TELEMETRY && all[idx] == DashMode.LOUNGE) {
+            idx = (idx + 1) % all.size
+        }
+        val next = all[idx]
+        setDashMode(ctx, next)
+        return next
+    }
+
+    fun isVideoHudEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("video_hud_enabled", true)
+    fun setVideoHudEnabled(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("video_hud_enabled", v).apply()
+        notifyChanged()
+    }
+
+    fun isVideoFillMode(ctx: Context): Boolean = sp(ctx).getBoolean("video_fill_mode", false)
+    fun setVideoFillMode(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("video_fill_mode", v).apply()
+        notifyChanged()
+    }
+
+    fun getPreferredYtQuality(ctx: Context): Int = sp(ctx).getInt("yt_preferred_quality", 0)
+    fun setPreferredYtQuality(ctx: Context, height: Int) {
+        sp(ctx).edit().putInt("yt_preferred_quality", height.coerceAtLeast(0)).apply()
+        notifyChanged()
+    }
+
+    fun getActiveIptvPlaylist(ctx: Context): String = sp(ctx).getString("iptv_active_playlist", "") ?: ""
+    fun setActiveIptvPlaylist(ctx: Context, name: String) {
+        sp(ctx).edit().putString("iptv_active_playlist", name.trim()).apply()
+        notifyChanged()
+    }
+
+    fun getFavoriteIptvUrls(ctx: Context): Set<String> {
+        val raw = sp(ctx).getString("iptv_favorites_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "")
+                    if (u.isNotBlank()) add(u)
+                }
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun isFavoriteIptv(ctx: Context, url: String): Boolean = url.isNotBlank() && url in getFavoriteIptvUrls(ctx)
+
+    fun toggleFavoriteIptv(ctx: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (clean.isBlank()) return false
+        val set = getFavoriteIptvUrls(ctx).toMutableSet()
+        val added = if (clean in set) {
+            set.remove(clean)
+            false
+        } else {
+            set.add(clean)
+            true
+        }
+        val arr = JSONArray()
+        set.forEach { arr.put(it) }
+        sp(ctx).edit().putString("iptv_favorites_json", arr.toString()).apply()
+        notifyChanged()
+        return added
+    }
+
+    fun getRecentIptvUrls(ctx: Context): List<String> {
+        val raw = sp(ctx).getString("iptv_recent_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "")
+                    if (u.isNotBlank()) add(u)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addRecentIptv(ctx: Context, url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) return
+        val updated = (listOf(clean) + getRecentIptvUrls(ctx).filterNot { it == clean }).take(10)
+        val arr = JSONArray()
+        updated.forEach { arr.put(it) }
+        sp(ctx).edit().putString("iptv_recent_json", arr.toString()).apply()
+    }
+
+    fun getShiftLightRpm(ctx: Context): Int = sp(ctx).getInt("shift_light_rpm", 6200).coerceIn(4500, 7500)
+    fun setShiftLightRpm(ctx: Context, rpm: Int) {
+        sp(ctx).edit().putInt("shift_light_rpm", rpm.coerceIn(4500, 7500)).apply()
+        notifyChanged()
+    }
+
+    fun isVoiceAlertsEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("voice_alerts_enabled", false)
+    fun setVoiceAlertsEnabled(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("voice_alerts_enabled", v).apply()
+        notifyChanged()
+    }
+
+    fun getIptvPlaylistUrls(ctx: Context): List<Pair<String, String>> {
+        val raw = sp(ctx).getString("iptv_playlists_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "IPTV")
+                    val url = o.optString("url", "")
+                    if (url.isNotBlank()) add(name to url)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setIptvPlaylistUrls(ctx: Context, list: List<Pair<String, String>>) {
+        val arr = JSONArray()
+        list.forEach { (name, url) ->
+            arr.put(JSONObject().put("name", name.trim()).put("url", url.trim()))
+        }
+        sp(ctx).edit().putString("iptv_playlists_json", arr.toString()).apply()
+        notifyChanged()
+    }
+
+    fun getLastIptvUrl(ctx: Context): String = sp(ctx).getString("last_iptv_url", "") ?: ""
+    fun setLastIptvUrl(ctx: Context, url: String) {
+        sp(ctx).edit().putString("last_iptv_url", url.trim()).apply()
+    }
+
+    fun getVideoHistory(ctx: Context): List<Pair<String, String>> {
+        val raw = sp(ctx).getString("video_history_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title", "Video")
+                    val url = o.optString("url", "")
+                    if (url.isNotBlank()) add(title to url)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addVideoHistory(ctx: Context, title: String, url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
+        val cur = getVideoHistory(ctx).filterNot { it.second == cleanUrl }
+        val updated = (listOf(title.trim().ifBlank { cleanUrl } to cleanUrl) + cur).take(20)
+        val arr = JSONArray()
+        updated.forEach { (t, u) -> arr.put(JSONObject().put("title", t).put("url", u)) }
+        sp(ctx).edit().putString("video_history_json", arr.toString()).apply()
+        notifyChanged()
+    }
+
+    fun getDragBest0100Ms(ctx: Context): Long = sp(ctx).getLong("drag_best_0_100_ms", 0L)
+    fun setDragBest0100Ms(ctx: Context, ms: Long) {
+        sp(ctx).edit().putLong("drag_best_0_100_ms", ms.coerceAtLeast(0L)).apply()
+        notifyChanged()
+    }
+
+    fun getDragBest100200Ms(ctx: Context): Long = sp(ctx).getLong("drag_best_100_200_ms", 0L)
+    fun setDragBest100200Ms(ctx: Context, ms: Long) {
+        sp(ctx).edit().putLong("drag_best_100_200_ms", ms.coerceAtLeast(0L)).apply()
+        notifyChanged()
+    }
+
+    fun resetDragBests(ctx: Context) {
+        sp(ctx).edit().remove("drag_best_0_100_ms").remove("drag_best_100_200_ms").apply()
+        notifyChanged()
     }
 }

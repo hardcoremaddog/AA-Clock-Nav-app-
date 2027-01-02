@@ -10,9 +10,23 @@ object S {
 
     fun themeTitle(ctx: Context, theme: DashTheme): String = when (theme) {
         DashTheme.TRICOLOR -> t(ctx, "Триколор", "Motorsport")
-        DashTheme.STRICT_BW -> t(ctx, "Строгий Ч/Б", "Monochrome")
-        DashTheme.AMBER -> t(ctx, "Амбер", "Classic Amber")
-        DashTheme.SPORT_BLUE -> t(ctx, "Спорт Синий", "Sport Blue")
+        DashTheme.STRICT_BW -> t(ctx, "Монохром", "Monochrome")
+        DashTheme.AMBER -> t(ctx, "Янтарь", "Classic Amber")
+        DashTheme.SPORT_BLUE -> t(ctx, "Синий спорт", "Sport Blue")
+    }
+
+    fun styleTitle(ctx: Context, style: DashStyle): String = when (style) {
+        DashStyle.STANDARD -> t(ctx, "Стандартный", "Standard")
+        DashStyle.MINIMAL -> t(ctx, "Минимализм", "Minimalism")
+        DashStyle.CONTRAST -> t(ctx, "Контрастный", "Contrast")
+    }
+
+    fun modeTitle(ctx: Context, mode: DashMode): String = when (mode) {
+        DashMode.TELEMETRY -> t(ctx, "Телеметрия", "Telemetry")
+        DashMode.LOUNGE -> t(ctx, "Часы", "Clock")
+        DashMode.SPORT_DRAG -> t(ctx, "Спорт / Разгон", "Sport / Drag")
+        DashMode.DYNO -> t(ctx, "G-Метр / Мощность", "G-Force / Power")
+        DashMode.VIDEO -> t(ctx, "Видео / ТВ", "Video / TV")
     }
 
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {
@@ -23,10 +37,10 @@ object S {
     }
 
     fun profileSubtitle(ctx: Context, profile: CarProfile): String = when (profile) {
-        CarProfile.F_SERIES -> t(ctx, "Стандарт OBD-II + блоки UDS (EGS / IHKA)", "Standard OBD-II + UDS modules (EGS / IHKA)")
-        CarProfile.G_SERIES -> t(ctx, "Стандарт OBD-II + расширенные UDS", "Standard OBD-II + extended UDS")
-        CarProfile.E_SERIES -> t(ctx, "Стандарт OBD-II + ранняя адресация UDS", "Standard OBD-II + legacy UDS")
-        CarProfile.GENERIC_OBD -> t(ctx, "Только стандартные PID OBD-II", "Standard OBD-II PIDs only")
+        CarProfile.F_SERIES -> t(ctx, "OBD-II + UDS (EGS / IHKA)", "OBD-II + UDS (EGS / IHKA)")
+        CarProfile.G_SERIES -> t(ctx, "OBD-II + UDS", "OBD-II + UDS")
+        CarProfile.E_SERIES -> t(ctx, "OBD-II + UDS (E-серия)", "OBD-II + UDS (E-Series)")
+        CarProfile.GENERIC_OBD -> t(ctx, "Стандартный OBD-II", "Standard OBD-II")
     }
 
     // Короткие названия на плитках и шкалах
@@ -40,9 +54,9 @@ object S {
         SensorType.CATALYST -> t(ctx, "Катализатор", "Catalyst")
         SensorType.BOOST -> t(ctx, "Наддув", "Boost")
         SensorType.FUEL_REM -> t(ctx, "Топливо", "Fuel")
-        SensorType.FUEL_FREE -> t(ctx, "Свободно в баке", "Tank Free")
+        SensorType.FUEL_FREE -> t(ctx, "Свободно", "Free Tank")
         SensorType.FUEL_INST -> t(ctx, "Мгн. расход", "Inst. Fuel")
-        SensorType.FUEL_TRIP -> t(ctx, "Расход (поездка)", "Trip Fuel")
+        SensorType.FUEL_TRIP -> t(ctx, "За поездку", "Trip Fuel")
         SensorType.FUEL_AVG -> t(ctx, "Средний расход", "Avg. Fuel")
         SensorType.RPM -> t(ctx, "Обороты", "RPM")
         SensorType.SPEED -> t(ctx, "Скорость", "Speed")
@@ -50,11 +64,17 @@ object S {
         SensorType.THROTTLE -> t(ctx, "Дроссель", "Throttle")
         SensorType.TORQUE_PCT -> t(ctx, "Момент", "Torque")
         SensorType.TIMING -> t(ctx, "УОЗ", "Timing")
-        SensorType.FUEL_RAIL -> t(ctx, "ТНВД", "Fuel Rail")
-        SensorType.AFR -> t(ctx, "Смесь AFR", "AFR")
-        SensorType.MAF -> t(ctx, "Воздух MAF", "MAF")
+        SensorType.FUEL_RAIL -> t(ctx, "Топливная рампа", "Fuel Rail")
+        SensorType.AFR -> t(ctx, "AFR", "AFR")
+        SensorType.MAF -> t(ctx, "Воздух", "MAF")
         SensorType.BARO -> t(ctx, "Атм. давл.", "Baro")
         SensorType.VOLTAGE -> t(ctx, "АКБ", "Battery")
+        SensorType.STFT -> t(ctx, "STFT", "STFT")
+        SensorType.LTFT -> t(ctx, "LTFT", "LTFT")
+        SensorType.PEDAL -> t(ctx, "Педаль газа", "Pedal")
+        SensorType.ABS_LOAD -> t(ctx, "Абс. нагр.", "Abs Load")
+        SensorType.EGT -> t(ctx, "Выхлоп", "EGT")
+        SensorType.GEAR -> t(ctx, "Передача", "Gear")
     }
 
     // Полные названия в списках выбора и настройках
@@ -66,23 +86,29 @@ object S {
         SensorType.INTAKE -> t(ctx, "Температура воздуха на впуске", "Intake Air Temperature")
         SensorType.AMBIENT -> t(ctx, "Температура на улице", "Ambient Temperature")
         SensorType.CATALYST -> t(ctx, "Температура катализатора", "Catalyst Temperature")
-        SensorType.BOOST -> t(ctx, "Давление наддува (bar)", "Boost Pressure (bar)")
-        SensorType.FUEL_REM -> t(ctx, "Топливо (остаток в баке)", "Fuel Remaining")
-        SensorType.FUEL_FREE -> t(ctx, "Свободное место в баке", "Tank Free Space")
+        SensorType.BOOST -> t(ctx, "Давление наддува", "Boost Pressure")
+        SensorType.FUEL_REM -> t(ctx, "Остаток топлива в баке", "Fuel Remaining")
+        SensorType.FUEL_FREE -> t(ctx, "Свободный объём бака", "Free Tank Volume")
         SensorType.FUEL_INST -> t(ctx, "Мгновенный расход топлива", "Instant Fuel Consumption")
-        SensorType.FUEL_TRIP -> t(ctx, "Расход топлива (поездка)", "Trip Fuel Consumption")
-        SensorType.FUEL_AVG -> t(ctx, "Средний расход топлива (общий)", "Average Fuel Consumption")
+        SensorType.FUEL_TRIP -> t(ctx, "Расход за поездку", "Trip Fuel Consumption")
+        SensorType.FUEL_AVG -> t(ctx, "Средний расход топлива", "Average Fuel Consumption")
         SensorType.RPM -> t(ctx, "Обороты двигателя", "Engine RPM")
-        SensorType.SPEED -> t(ctx, "Скорость автомобиля (OBD)", "Vehicle Speed (OBD)")
+        SensorType.SPEED -> t(ctx, "Скорость автомобиля", "Vehicle Speed")
         SensorType.LOAD -> t(ctx, "Расчётная нагрузка двигателя", "Engine Load")
         SensorType.THROTTLE -> t(ctx, "Положение дроссельной заслонки", "Throttle Position")
-        SensorType.TORQUE_PCT -> t(ctx, "Крутящий момент (%)", "Engine Torque (%)")
+        SensorType.TORQUE_PCT -> t(ctx, "Крутящий момент", "Engine Torque")
         SensorType.TIMING -> t(ctx, "Угол опережения зажигания", "Ignition Timing Advance")
-        SensorType.FUEL_RAIL -> t(ctx, "Давление в топливной рампе (ТНВД)", "Fuel Rail Pressure")
-        SensorType.AFR -> t(ctx, "Состав смеси (AFR)", "Air-Fuel Ratio (AFR)")
-        SensorType.MAF -> t(ctx, "Массовый расход воздуха (MAF)", "Mass Air Flow (MAF)")
+        SensorType.FUEL_RAIL -> t(ctx, "Давление в топливной рампе", "Fuel Rail Pressure")
+        SensorType.AFR -> t(ctx, "Смесь AFR", "Air-Fuel Ratio (AFR)")
+        SensorType.MAF -> t(ctx, "Расход воздуха (MAF)", "Mass Air Flow (MAF)")
         SensorType.BARO -> t(ctx, "Атмосферное давление", "Barometric Pressure")
         SensorType.VOLTAGE -> t(ctx, "Напряжение бортовой сети", "Battery Voltage")
+        SensorType.STFT -> t(ctx, "Краткосрочная коррекция (STFT)", "Short-Term Fuel Trim (STFT)")
+        SensorType.LTFT -> t(ctx, "Долгосрочная коррекция (LTFT)", "Long-Term Fuel Trim (LTFT)")
+        SensorType.PEDAL -> t(ctx, "Положение педали газа", "Accelerator Pedal Position")
+        SensorType.ABS_LOAD -> t(ctx, "Абсолютная нагрузка", "Absolute Engine Load")
+        SensorType.EGT -> t(ctx, "Температура выхлопа (EGT)", "Exhaust Gas Temperature (EGT)")
+        SensorType.GEAR -> t(ctx, "Передача АКПП", "Transmission Gear")
     }
 
     fun slotShortTitle(ctx: Context, slotId: String): String {

@@ -30,6 +30,8 @@ class SetupWizardActivity : Activity() {
 
     private val totalSteps = 7
     private var currentStep = 0
+    private var pendingNotifCheck = false
+    private var isScanningSensors = false
 
     private lateinit var stepCounterTv: TextView
     private lateinit var progressRow: LinearLayout
@@ -321,17 +323,12 @@ class SetupWizardActivity : Activity() {
     // === Шаг 1: Язык ===
     private fun renderStepLanguage() {
         addHeader(
-            S.t(this, "Добро пожаловать в BimmerDesk", "Welcome to BimmerDesk"),
-            S.t(
-                this,
-                "Настроим приборную панель за пару минут — она работает и в Android Auto, и прямо на экране смартфона. Выберите язык интерфейса:",
-                "Let's configure your dashboard in a couple of minutes — it works both in Android Auto and directly on your phone. Choose your language:"
-            )
+            S.t(this, "Язык интерфейса", "Interface Language"),
+            S.t(this, "Выберите язык приложения.", "Select the app language.")
         )
         val cur = Prefs.getLang(this)
         AppLang.values().forEach { lang ->
-            val sub = if (lang == AppLang.RU) "Русский интерфейс на телефоне и в авто" else "English interface on phone & head unit"
-            addSelectCard(lang.nativeName, sub, lang == cur) {
+            addSelectCard(lang.nativeName, "", lang == cur) {
                 Prefs.setLang(this, lang)
                 renderStep()
             }
@@ -342,11 +339,7 @@ class SetupWizardActivity : Activity() {
     private fun renderStepProfile() {
         addHeader(
             S.t(this, "Профиль автомобиля", "Vehicle Profile"),
-            S.t(
-                this,
-                "Профиль задаёт пресеты расширенных блоков UDS (АКПП, климат/салон) поверх стандартного OBD-II.",
-                "The profile sets extended UDS presets (transmission, cabin climate) on top of standard OBD-II."
-            )
+            S.t(this, "Задаёт набор протоколов OBD-II и UDS.", "Defines OBD-II and UDS module presets.")
         )
         val cur = Prefs.getCarProfile(this)
         CarProfile.values().forEach { p ->
@@ -360,19 +353,15 @@ class SetupWizardActivity : Activity() {
     // === Шаг 3: Разрешения, OBD-адаптер и Демо ===
     private fun renderStepPermissionsAndAdapter() {
         addHeader(
-            S.t(this, "Подключение и разрешения", "Permissions & OBD-II Adapter"),
-            S.t(
-                this,
-                "Выдайте права для чтения OBD-II по Bluetooth и показа обложек треков. Если адаптера сейчас нет под рукой, включите Демо-режим.",
-                "Grant permissions for Bluetooth OBD-II telemetry and media artwork. If you don't have an adapter handy yet, enable Demo Mode."
-            )
+            S.t(this, "Подключение и доступ", "Connection & Access"),
+            S.t(this, "Настройте Bluetooth, адаптер и доступ к медиа.", "Configure Bluetooth, adapter, and media access.")
         )
 
         val btOk = ObdManager.hasBtPermission(this)
         addSelectCard(
-            S.t(this, "1. Доступ к Bluetooth", "1. Bluetooth Permission"),
-            if (btOk) S.t(this, "Разрешение выдано", "Permission granted")
-            else S.t(this, "Нажмите, чтобы разрешить поиск и подключение OBD-II", "Tap to allow OBD-II connection"),
+            S.t(this, "1. Bluetooth", "1. Bluetooth"),
+            if (btOk) S.t(this, "Разрешено", "Granted")
+            else S.t(this, "Требуется доступ", "Permission required"),
             btOk
         ) {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -387,9 +376,8 @@ class SetupWizardActivity : Activity() {
 
         val savedAdapter = Prefs.getAdapterName(this)
         addSelectCard(
-            S.t(this, "2. Bluetooth-адаптер OBD-II", "2. OBD-II Bluetooth Adapter"),
-            if (savedAdapter.isNotBlank()) savedAdapter
-            else S.t(this, "Нажмите, чтобы выбрать сопряжённый vLinker / ELM327", "Tap to pick your paired vLinker / ELM327"),
+            S.t(this, "2. Адаптер OBD-II", "2. OBD-II Adapter"),
+            savedAdapter.ifBlank { S.t(this, "Не выбран", "Not selected") },
             savedAdapter.isNotBlank()
         ) {
             pickAdapterDialog()
@@ -397,15 +385,54 @@ class SetupWizardActivity : Activity() {
 
         val mediaOk = MediaManager.hasNotificationAccess(this)
         addSelectCard(
-            S.t(this, "3. Доступ к медиа (уведомления)", "3. Media Access (Notifications)"),
-            if (mediaOk) S.t(this, "Активен — обложки и управление плеером работают", "Active — album art & playback controls enabled")
-            else S.t(this, "Нажмите и включите тумблер для BimmerDesk", "Tap and enable the toggle for BimmerDesk"),
+            S.t(this, "3. Доступ к медиа", "3. Media Access"),
+            if (mediaOk) S.t(this, "Активен", "Active")
+            else S.t(this, "Не активен", "Inactive"),
             mediaOk
         ) {
+            pendingNotifCheck = true
             try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } catch (_: Exception) {
+                pendingNotifCheck = false
                 Toast.makeText(this, S.t(this, "Откройте Настройки → Доступ к уведомлениям", "Open Settings → Notification Access"), Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val scannedCnt = Prefs.getSupportedSensors(this).size
+        val scanSub = when {
+            isScanningSensors -> S.t(this, "Выполняется опрос ЭБУ...", "Querying ECUs...")
+            scannedCnt > 0 -> S.t(this, "Найдено датчиков: $scannedCnt", "Sensors found: $scannedCnt")
+            else -> ""
+        }
+        addSelectCard(
+            if (isScanningSensors) S.t(this, "4. Сканирование датчиков...", "4. Scanning Sensors...")
+            else S.t(this, "4. Сканировать датчики", "4. Scan Sensors"),
+            scanSub,
+            scannedCnt > 0 && !isScanningSensors
+        ) {
+            if (isScanningSensors) return@addSelectCard
+            if (Prefs.getAdapterAddress(this).isBlank()) {
+                Toast.makeText(this, S.t(this, "Сначала выберите адаптер OBD-II", "Select an OBD-II adapter first"), Toast.LENGTH_LONG).show()
+                return@addSelectCard
+            }
+            isScanningSensors = true
+            renderStep()
+            ObdManager.scanVehicleSensors(this) { result ->
+                runOnUiThread {
+                    isScanningSensors = false
+                    val msg = if (result.error != null) {
+                        result.error
+                    } else {
+                        S.t(
+                            this,
+                            "Найдено датчиков: ${result.foundIds.size}",
+                            "Sensors found: ${result.foundIds.size}"
+                        )
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    renderStep()
+                }
             }
         }
 
@@ -416,7 +443,7 @@ class SetupWizardActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
         }
         demoCard.addView(Switch(this).apply {
-            text = S.t(this@SetupWizardActivity, "Включить демонстрационный режим (тест без авто)", "Enable Demo Mode (test without car)")
+            text = S.t(this@SetupWizardActivity, "Демо-режим", "Demo Mode")
             textSize = 14f
             setTextColor(Color.WHITE)
             isChecked = Prefs.isDemoMode(this@SetupWizardActivity)
@@ -431,13 +458,39 @@ class SetupWizardActivity : Activity() {
     // === Шаг 4: Оформление, сетка и ориентация смартфона ===
     private fun renderStepAppearance() {
         addHeader(
-            S.t(this, "Стиль, сетка и ориентация", "Theme, Grid & Orientation"),
-            S.t(
-                this,
-                "Выберите цветовую тему, количество датчиков и ориентацию экрана при запуске на смартфоне.",
-                "Choose a color theme, sensor count, and screen orientation when using the phone dashboard."
-            )
+            S.t(this, "Внешний вид", "Appearance"),
+            S.t(this, "Режим, стиль, цветовая тема и сетка.", "Mode, style, color theme, and grid.")
         )
+
+        addSectionLabel(S.t(this, "Режим экрана", "Screen Mode"))
+        val curMode = Prefs.getDashMode(this)
+        DashMode.values().forEach { mode ->
+            val mSub = when (mode) {
+                DashMode.TELEMETRY -> S.t(this, "Датчики OBD-II, медиа и погода", "OBD-II gauges, media & weather")
+                DashMode.LOUNGE -> S.t(this, "Часы, дата и погода", "Clock, date & weather")
+                DashMode.SPORT_DRAG -> S.t(this, "Shift-Light и замер 0–100 / 100–200", "Shift-Light & 0–100 / 100–200 timer")
+                DashMode.DYNO -> S.t(this, "G-Force, мощность и график наддува", "G-Force, power & boost chart")
+                DashMode.VIDEO -> S.t(this, "IPTV, YouTube и локальные видео", "IPTV, YouTube & local video")
+            }
+            addSelectCard(S.modeTitle(this, mode), mSub, mode == curMode) {
+                Prefs.setDashMode(this, mode)
+                renderStep()
+            }
+        }
+
+        addSectionLabel(S.t(this, "Стиль дизайна", "Design Style"))
+        val curStyle = Prefs.getStyle(this)
+        DashStyle.values().forEach { st ->
+            val sub = when (st) {
+                DashStyle.STANDARD -> S.t(this, "Карточки и дуговые шкалы", "Cards and arc gauges")
+                DashStyle.MINIMAL -> S.t(this, "Кольцевые шкалы без рамок", "Frameless ring gauges")
+                DashStyle.CONTRAST -> S.t(this, "Контрастные шкалы без размытия", "High-contrast crisp dials")
+            }
+            addSelectCard(S.styleTitle(this, st), sub, st == curStyle) {
+                Prefs.setStyle(this, st)
+                renderStep()
+            }
+        }
 
         addSectionLabel(S.t(this, "Цветовая тема", "Color Theme"))
         val curTheme = Prefs.getTheme(this)
@@ -458,17 +511,17 @@ class SetupWizardActivity : Activity() {
         val grid = Prefs.getGridCount(this)
         addSelectCard(
             S.t(this, "3×3 (6 датчиков)", "3×3 (6 sensors)"),
-            S.t(this, "3 крупные круглые шкалы сверху + 3 показателя снизу", "3 large circular gauges + 3 bottom values"),
+            "",
             grid == 3
         ) { Prefs.setGridCount(this, 3); renderStep() }
 
         addSelectCard(
             S.t(this, "4×4 (8 датчиков)", "4×4 (8 sensors)"),
-            S.t(this, "4 круглые шкалы сверху + 4 показателя снизу", "4 circular gauges + 4 bottom values"),
+            "",
             grid == 4
         ) { Prefs.setGridCount(this, 4); renderStep() }
 
-        addSectionLabel(S.t(this, "Малая плитка Coolwalk (Android Auto)", "Compact Coolwalk Tile (Android Auto)"))
+        addSectionLabel(S.t(this, "Плитки в режиме Coolwalk", "Coolwalk Tile Count"))
         val cw = Prefs.getCoolwalkCount(this)
         val cwRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(4, 6, 8).forEachIndexed { i, cnt ->
@@ -485,7 +538,7 @@ class SetupWizardActivity : Activity() {
         }
         contentBox.addView(cwRow)
 
-        addSectionLabel(S.t(this, "Ориентация дашборда на смартфоне", "Phone Dashboard Orientation"))
+        addSectionLabel(S.t(this, "Ориентация экрана", "Screen Orientation"))
         val curOrient = Prefs.getPhoneOrientation(this)
         val orientRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         PhoneOrientation.values().forEachIndexed { i, orient ->
@@ -510,14 +563,14 @@ class SetupWizardActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
         }
         optsCard.addView(Switch(this).apply {
-            text = S.t(this@SetupWizardActivity, "Показывать карточку плеера справа", "Show media player card on the right")
+            text = S.t(this@SetupWizardActivity, "Медиаплеер на экране", "Show media player")
             textSize = 14f
             setTextColor(Color.WHITE)
             isChecked = Prefs.isShowPlayer(this@SetupWizardActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setShowPlayer(this@SetupWizardActivity, v) }
         })
         optsCard.addView(Switch(this).apply {
-            text = S.t(this@SetupWizardActivity, "Плавная окраска температур (синий → амбер → красный)", "Smooth thermal colors (blue → amber → red)")
+            text = S.t(this@SetupWizardActivity, "Цветовая индикация температур", "Thermal color coding")
             textSize = 14f
             setTextColor(Color.WHITE)
             isChecked = Prefs.isTempColoring(this@SetupWizardActivity)
@@ -531,15 +584,10 @@ class SetupWizardActivity : Activity() {
     private fun renderStepSensors() {
         val grid = Prefs.getGridCount(this)
         addHeader(
-            S.t(this, "Датчики и шкала наддува", "Sensors & Boost Scale"),
-            S.t(
-                this,
-                "Нажмите на любой слот, чтобы назначить нужный датчик, и задайте предел шкалы наддува под ваш двигатель.",
-                "Tap any slot to assign a sensor, and set the boost gauge max range for your engine."
-            )
+            S.t(this, "Датчики и наддув", "Sensors & Boost"),
+            S.t(this, "Назначьте датчики и предел шкалы наддува.", "Assign sensors and boost gauge limit.")
         )
 
-        // Ползунок длины шкалы наддува (0.8 .. 3.0 bar)
         val boostCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#121722", "#222B3E", 16)
@@ -548,13 +596,13 @@ class SetupWizardActivity : Activity() {
         }
         val curBoost = Prefs.getBoostMaxBar(this)
         val boostValTv = TextView(this).apply {
-            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Максимум шкалы наддува: %.1f bar", curBoost), String.format(Locale.US, "Boost Gauge Max: %.1f bar", curBoost))
+            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Предел шкалы наддува: %.1f bar", curBoost), String.format(Locale.US, "Boost Max: %.1f bar", curBoost))
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
         }
         val boostSubTv = TextView(this).apply {
-            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Красная зона с %.2f bar (80%% шкалы)", curBoost * 0.8), String.format(Locale.US, "Red alert above %.2f bar (80%% of scale)", curBoost * 0.8))
+            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Порог предупреждения: %.2f bar", curBoost * 0.8), String.format(Locale.US, "Warning threshold: %.2f bar", curBoost * 0.8))
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, dp(2), 0, dp(10))
@@ -566,8 +614,8 @@ class SetupWizardActivity : Activity() {
                 override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
                     val v = 0.8 + prog * 0.1
                     Prefs.setBoostMaxBar(this@SetupWizardActivity, v)
-                    boostValTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Максимум шкалы наддува: %.1f bar", v), String.format(Locale.US, "Boost Gauge Max: %.1f bar", v))
-                    boostSubTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Красная зона с %.2f bar (80%% шкалы)", v * 0.8), String.format(Locale.US, "Red alert above %.2f bar (80%% of scale)", v * 0.8))
+                    boostValTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Предел шкалы наддува: %.1f bar", v), String.format(Locale.US, "Boost Max: %.1f bar", v))
+                    boostSubTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Порог предупреждения: %.2f bar", v * 0.8), String.format(Locale.US, "Warning threshold: %.2f bar", v * 0.8))
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -604,7 +652,7 @@ class SetupWizardActivity : Activity() {
         boostCard.addView(rangeRow)
         contentBox.addView(boostCard)
 
-        addSectionLabel(S.t(this, "Верхний ряд (круглые шкалы)", "Top Row (Circular Gauges)"))
+        addSectionLabel(S.t(this, "Верхний ряд датчиков", "Top Sensors"))
         val topIds = Prefs.getTopSlotIds(this)
         for (i in 0 until grid) {
             addSelectCard(
@@ -614,7 +662,7 @@ class SetupWizardActivity : Activity() {
             ) { pickSensorDialog(isTop = true, slotIdx = i) }
         }
 
-        addSectionLabel(S.t(this, "Нижняя строка показателей", "Bottom Telemetry Bar"))
+        addSectionLabel(S.t(this, "Нижний ряд датчиков", "Bottom Sensors"))
         val botIds = Prefs.getBottomSlotIds(this)
         for (i in 0 until grid) {
             addSelectCard(
@@ -628,12 +676,8 @@ class SetupWizardActivity : Activity() {
     // === Шаг 6: Погода и бак ===
     private fun renderStepWeatherAndTank() {
         addHeader(
-            S.t(this, "Погода и топливный бак", "Weather & Fuel Tank"),
-            S.t(
-                this,
-                "Погода загружается по названию города без использования GPS. Объём бака нужен для расчёта остатка и свободного места в литрах.",
-                "Weather loads by city name with zero GPS usage. Tank capacity is used to calculate fuel remaining and free space in liters."
-            )
+            S.t(this, "Погода и бак", "Weather & Tank"),
+            S.t(this, "Укажите город и объём топливного бака.", "Enter city and fuel tank capacity.")
         )
 
         fun input(valStr: String, hint: String, num: Boolean = false) = EditText(this).apply {
@@ -647,11 +691,11 @@ class SetupWizardActivity : Activity() {
             if (num) inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
 
-        addSectionLabel(S.t(this, "Город для прогноза погоды", "City for Weather"))
+        addSectionLabel(S.t(this, "Город", "City"))
         cityInput = input(Prefs.getCity(this), S.t(this, "Например: Москва", "e.g. Munich"))
         contentBox.addView(cityInput)
 
-        addSectionLabel(S.t(this, "Объём топливного бака (литров)", "Fuel Tank Capacity (Liters)"))
+        addSectionLabel(S.t(this, "Объём бака (л)", "Fuel Tank Capacity (L)"))
         tankInput = input(Prefs.getTankCapacity(this).toInt().toString(), "60", num = true)
         contentBox.addView(tankInput)
 
@@ -677,8 +721,8 @@ class SetupWizardActivity : Activity() {
         }
         contentBox.addView(presets)
 
-        addSectionLabel(S.t(this, "API-ключ Яндекс.Погоды (опционально)", "Yandex Weather API Key (optional)"))
-        yandexInput = input(Prefs.getYandexKey(this), S.t(this, "Оставьте пустым для Open-Meteo", "Leave blank for Open-Meteo"))
+        addSectionLabel(S.t(this, "API-ключ Яндекс.Погоды", "Yandex Weather API Key"))
+        yandexInput = input(Prefs.getYandexKey(this), S.t(this, "Необязательно", "Optional"))
         contentBox.addView(yandexInput)
     }
 
@@ -693,12 +737,8 @@ class SetupWizardActivity : Activity() {
         }
 
         addHeader(
-            S.t(this, "Всё готово к поездке!", "All Set to Drive!"),
-            S.t(
-                this,
-                "Настройки сохранены. Можно сразу запустить дашборд или перейти в подробные настройки.",
-                "Your preferences are saved. Launch the dashboard right now or open detailed settings."
-            )
+            S.t(this, "Настройка завершена", "Setup Complete"),
+            S.t(this, "Параметры сохранены.", "Preferences saved.")
         )
 
         val summary = LinearLayout(this).apply {
@@ -717,7 +757,8 @@ class SetupWizardActivity : Activity() {
         }
         line(S.t(this, "Профиль", "Profile"), S.profileTitle(this, Prefs.getCarProfile(this)))
         line(S.t(this, "Адаптер", "Adapter"), adapter)
-        line(S.t(this, "Тема и сетка", "Theme & Grid"), "${S.themeTitle(this, Prefs.getTheme(this))} • ${grid}×${grid}")
+        line(S.t(this, "Режим экрана", "Screen Mode"), S.modeTitle(this, Prefs.getDashMode(this)))
+        line(S.t(this, "Стиль и тема", "Style & Theme"), "${S.styleTitle(this, Prefs.getStyle(this))} • ${S.themeTitle(this, Prefs.getTheme(this))} • ${grid}×${grid}")
         line(S.t(this, "Ориентация", "Orientation"), orientationLabel(Prefs.getPhoneOrientation(this)))
         line(S.t(this, "Шкала наддува", "Boost Scale"), String.format(Locale.US, "до %.1f bar", Prefs.getBoostMaxBar(this)))
         line(S.t(this, "Шкалы", "Gauges"), topList)
@@ -752,7 +793,7 @@ class SetupWizardActivity : Activity() {
 
     private fun pickAdapterDialog() {
         if (!ObdManager.hasBtPermission(this)) {
-            Toast.makeText(this, S.t(this, "Сначала выдайте доступ к Bluetooth (пункт 1)", "Grant Bluetooth permission first (step 1)"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, S.t(this, "Сначала разрешите доступ к Bluetooth", "Grant Bluetooth permission first"), Toast.LENGTH_SHORT).show()
             return
         }
         val list = ObdManager.getPairedDevices(this)
@@ -773,11 +814,18 @@ class SetupWizardActivity : Activity() {
     }
 
     private fun pickSensorDialog(isTop: Boolean, slotIdx: Int) {
+        val supported = Prefs.getSupportedSensors(this)
         val allIds = mutableListOf<String>()
         val allLabels = mutableListOf<String>()
-        SensorType.values().forEach {
+        val orderedTypes = if (supported.isNotEmpty()) {
+            SensorType.values().sortedByDescending { supported.contains(it.id) }
+        } else {
+            SensorType.values().toList()
+        }
+        orderedTypes.forEach {
             allIds.add(it.id)
-            allLabels.add(S.sensorFull(this, it))
+            val prefix = if (supported.contains(it.id)) "✓ " else ""
+            allLabels.add("$prefix${S.sensorFull(this, it)}")
         }
         Prefs.getCustomSensors(this).forEach {
             allIds.add(it.id)

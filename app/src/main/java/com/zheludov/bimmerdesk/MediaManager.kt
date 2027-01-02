@@ -236,8 +236,8 @@ object MediaManager {
             val demoDur = 243_000L
             val demoPos = (SystemClock.elapsedRealtime() % demoDur)
             return MediaState(
-                title = "Midnight City",
-                artist = "M83",
+                title = "Night Drive",
+                artist = "BimmerDesk",
                 sourceName = "Demo Audio",
                 packageName = "",
                 art = null,
@@ -251,8 +251,8 @@ object MediaManager {
             )
         }
         return s.copy(
-            title = S.t(ctx, "Нет воспроизведения", "Nothing Playing"),
-            artist = S.t(ctx, "Запустите медиаприложение", "Open a media app")
+            title = S.t(ctx, "Нет медиа", "No Media"),
+            artist = S.t(ctx, "Подключите аудиоприложение", "Open a media app")
         )
     }
 
@@ -345,17 +345,8 @@ object MediaManager {
             found[pkg] = MusicAppInfo(label, pkg, null)
         }
 
-        // 5. Приложения, слушающие аппаратные кнопки MEDIA_BUTTON (часто так работает Record UP и радио-плееры)
-        val buttonReceivers = try {
-            pm.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON), 0)
-        } catch (_: Exception) { emptyList() }
-        for (ri in buttonReceivers) {
-            val pkg = ri.activityInfo?.packageName ?: continue
-            if (pkg == ctx.packageName || pkg in found) continue
-            if (pkg.startsWith("com.android.") || pkg.startsWith("com.google.android.gms")) continue
-            val label = resolveAppLabel(ctx, pkg)
-            found[pkg] = MusicAppInfo(label, pkg, null)
-        }
+        val blocked = listOf("ozon", "ayugram", "xplore", "smarthome", "headunit")
+        found.keys.removeAll { pkg -> blocked.any { pkg.lowercase().contains(it) } }
 
         val activePkg = state.packageName
         return found.values.sortedWith(
