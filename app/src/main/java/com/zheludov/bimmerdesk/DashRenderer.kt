@@ -113,13 +113,18 @@ class DashRenderer(private val ctx: Context) {
 
         ObdManager.compactScreenActive = isSmallTile
 
-        if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
-            drawVideoHudOverlay(canvas, area, theme, mode, isPhone)
+        if (mode == DashMode.VIDEO) {
+            drawVideoHudOverlay(canvas, area, isPhone)
             return
         }
 
         if (mode == DashMode.SPORT_DRAG) {
             SportDragRenderer.drawWithContext(ctx, canvas, area, theme, isSmallTile, isPhone)
+            return
+        }
+
+        if (mode == DashMode.DYNO) {
+            DynoRenderer.draw(ctx, canvas, area, isSmallTile, isPhone)
             return
         }
 
@@ -151,8 +156,6 @@ class DashRenderer(private val ctx: Context) {
     private fun drawVideoHudOverlay(
         canvas: Canvas,
         area: RectF,
-        theme: DashTheme,
-        mode: DashMode,
         isPhone: Boolean
     ) {
         val hasVideo = VideoEngine.hasActiveVideo()
@@ -160,36 +163,23 @@ class DashRenderer(private val ctx: Context) {
 
         if (!hasVideo || VideoEngine.errorText.isNotBlank()) {
             canvas.drawColor(0xFF050608.toInt())
-            val title = if (mode == DashMode.IPTV) {
-                S.t(ctx, "IPTV / Онлайн-ТВ", "IPTV / Live TV")
-            } else {
-                S.t(ctx, "Видео / YouTube", "Video / YouTube")
+            val title = when (VideoEngine.currentSourceKind) {
+                VideoEngine.MediaSourceKind.IPTV -> S.t(ctx, "IPTV / ТВ", "IPTV / Live TV")
+                VideoEngine.MediaSourceKind.DIRECT -> S.t(ctx, "Видео / YouTube", "Video / YouTube")
+                VideoEngine.MediaSourceKind.NONE -> S.t(ctx, "Видео / ТВ", "Video / TV")
             }
             val hint = when {
                 VideoEngine.errorText.isNotBlank() -> VideoEngine.errorText
                 VideoEngine.isBuffering -> S.t(ctx, "Буферизация потока...", "Buffering stream...")
-                mode == DashMode.IPTV && isPhone -> if (IptvRepository.getChannels(ctx).isNotEmpty()) {
-                    S.t(
-                        ctx,
-                        "Нажмите ☰ или ▶ сверху, чтобы выбрать и запустить канал",
-                        "Tap ☰ or ▶ above to pick and play a channel"
-                    )
-                } else {
-                    S.t(
-                        ctx,
-                        "Нажмите ⚙ и добавьте M3U-плейлист или тестовые каналы",
-                        "Tap ⚙ to add an M3U playlist or demo channels"
-                    )
-                }
-                mode == DashMode.IPTV -> S.t(
+                isPhone -> S.t(
                     ctx,
-                    "Откройте меню ⚙ → IPTV / Видео и выберите канал или добавьте M3U-плейлист на телефоне",
-                    "Open ⚙ → IPTV / Video and pick a channel or add an M3U playlist on your phone"
+                    "Нажмите ☰ для каналов IPTV, ▶ для запуска или отправьте видео через «Поделиться»",
+                    "Tap ☰ for IPTV channels, ▶ to play, or share a video via Share → BimmerDesk"
                 )
                 else -> S.t(
                     ctx,
-                    "В YouTube или браузере нажмите «Поделиться → BimmerDesk», либо выберите видео в меню ⚙",
-                    "Tap Share → BimmerDesk in YouTube or pick a video from ⚙ menu"
+                    "Меню ⚙ → IPTV / Видео или «Поделиться → BimmerDesk» на телефоне",
+                    "Menu ⚙ → IPTV / Video or Share → BimmerDesk on your phone"
                 )
             }
             val boxW = min(area.width() * 0.84f, 680f)
@@ -283,7 +273,9 @@ class DashRenderer(private val ctx: Context) {
         }
 
         if (showBanner) {
-            val title = VideoEngine.currentTitle.ifBlank { mode.name }
+            val title = VideoEngine.currentTitle.ifBlank {
+                if (VideoEngine.currentSourceKind == VideoEngine.MediaSourceKind.IPTV) "IPTV" else "VIDEO"
+            }
             val sub = if (VideoEngine.isBuffering) {
                 S.t(ctx, "Буферизация...", "Buffering...")
             } else {

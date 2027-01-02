@@ -100,12 +100,15 @@ cd C:\BimmerDesk
 ## 6. Ветка `experimental` (экспериментальный функционал)
 Разработка ведётся строго в отдельной ветке **`experimental`** (не мержится в `dev` / `main` без явной команды).
 
-- **Режимы экрана (`DashMode`):** `TELEMETRY`, `LOUNGE`, `SPORT_DRAG`, `IPTV`, `VIDEO`.
-- **Композитор Android Auto (`GlSurfaceCompositor.kt`):** EGL14 / OpenGL ES 2.0 `HandlerThread`, смешивающий OES-текстуру `ExoPlayer` и Canvas-оверлей (мини-HUD или телеметрия) на одном `Surface` Android Auto без конфликта продюсеров.
-- **Видео и IPTV (`VideoEngine.kt`, `IptvRepository.kt`, `YouTubeResolver.kt`, `ShareReceiverActivity.kt`):**
-  - Media3 ExoPlayer 1.4.1 (`hls`, `rtsp`, `datasource`) с `DefaultHttpDataSource` (UA, cross-protocol redirects, таймауты 15с) и раздельными слотами `phoneSurface` / `carSurface`.
-  - Парсер `#EXTM3U`/`#EXTINF` с кэшем `iptv_channels_cache.json`, группами, пагинацией для AA (`<= 6` строк) и 4 тестовыми HLS-потоками.
-  - Извлечение ссылок YouTube через InnerTube (`IOS 20.x` → `ANDROID_VR` → `ANDROID`), системное меню «Поделиться» (`ACTION_SEND`, `text/plain`), история ссылок и локальные видео из `Movies/BimmerDesk`.
+- **Режимы экрана (`DashMode`):** `TELEMETRY`, `LOUNGE`, `SPORT_DRAG`, `DYNO`, `VIDEO` (объединённый «Видео / ТВ»: IPTV + YouTube + локальные).
+- **Композитор Android Auto (`GlSurfaceCompositor.kt`):** EGL14 / OpenGL ES 2.0 `HandlerThread`, смешивающий OES-текстуру `ExoPlayer` и Canvas-оверлей (мини-HUD или телеметрия) на одном `Surface` Android Auto без конфликта продюсеров; поддержка режима масштабирования **Fit / Fill (Crop)** для широкого NBT.
+- **Видео и IPTV (`VideoEngine.kt`, `IptvRepository.kt`, `IptvPickerDialog.kt`, `YouTubeResolver.kt`, `ShareReceiverActivity.kt`):**
+  - Media3 ExoPlayer 1.4.1 (`hls`, `rtsp`, `datasource`) с `DefaultHttpDataSource` (UA, cross-protocol redirects, таймауты 15с), склейкой adaptive MP4+M4A через `MergingMediaSource`, очередью fallback (`progressive` для ложных `.m3u8`), раздельными слотами `phoneSurface` / `carSurface` и единым `MediaSourceKind` (`NONE`/`IPTV`/`DIRECT`).
+  - Парсер `#EXTM3U`/`#EXTINF`/`#EXTGRP`/`#EXTVLCOPT` + Kodi `|User-Agent=...&Referer=...` с кэшем `iptv_channels_cache.json`, группами, диалогом поиска на телефоне (`IptvPickerDialog.kt`), пагинацией для AA (`<= 6` строк) и 4 тестовыми HLS-потоками.
+  - Извлечение ссылок YouTube через InnerTube (`ANDROID_VR 1.62.27` → `IOS 20.10.4` HLS → `ANDROID 20.10.38`, без `thirdParty`, сбор кандидатов с 2 рабочих клиентов), системное меню «Поделиться» (`ACTION_SEND`, `text/plain`), история ссылок и локальные видео из `Movies/BimmerDesk`.
+- **G-Метр / Дино (`GForceManager.kt`, `DynoRenderer.kt`):**
+  - Экран `DYNO` (анти-H.264 `#050608`): живой **G-Force радар (G-Ball)** с акселерометра (без разрешений, авто-стоп при простое, калибровка нуля тапом, симуляция в демо-режиме), 18-точечным шлейфом и пиками по 4 осям.
+  - **BMW M Sport Displays (Л.С. / Нм)** по OBD-II (`MAF` / `Boost+RPM+Load`), 20-сегментные полосы с пик-метками и живой график-спарклайн наддува/мощности.
 - **Спорт / Драг и диагностика (`SportDragRenderer.kt`, `DragRaceManager.kt`, `VoiceAlertManager.kt`, `ObdManager.kt`):**
   - Экран `SPORT_DRAG` (анти-H.264 `#050608`): 24-сегментный M Shift-Light bar (с настраиваемым порогом `4600..7400 RPM`), расчёт передачи **ZF 8HP50** (`RPM / SPEED`), Warm-up Guard (`ПРОГРЕВ` / `READY`), Dragy-таймер `0–100` / `100–200` с линейной интерполяцией, рекордами и демо-симуляцией заезда.
   - Голосовые TTS-алерты с cooldown (прогрев, перегрев масла/ОЖ/АКПП, передув, финиш драг-заезда).

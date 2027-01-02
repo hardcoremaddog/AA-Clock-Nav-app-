@@ -130,10 +130,10 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             syncActionStripIfNeeded()
             drawNow()
             val mode = Prefs.getDashMode(carContext)
-            val videoBusy = (mode == DashMode.IPTV || mode == DashMode.VIDEO) &&
+            val videoBusy = mode == DashMode.VIDEO &&
                 (VideoEngine.isPlaying || VideoEngine.isBuffering || System.currentTimeMillis() < VideoEngine.bannerUntilMs)
             val delay = when {
-                mode == DashMode.SPORT_DRAG || DragRaceManager.isArmedOrRunning() -> 80L
+                mode == DashMode.SPORT_DRAG || mode == DashMode.DYNO || DragRaceManager.isArmedOrRunning() -> 75L
                 ObdManager.isBoostAlertActive() -> 85L
                 videoBusy -> 1000L
                 MediaManager.getState(carContext).isPlaying && Prefs.isShowPlayer(carContext) -> 1000L
@@ -165,9 +165,11 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
             }
             override fun onPause(owner: LifecycleOwner) {
                 mainHandler.removeCallbacks(ticker)
+                GForceManager.stop()
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 mainHandler.removeCallbacks(ticker)
+                GForceManager.stop()
                 ObdManager.removeListeners(onRedraw, onRedraw)
                 WeatherManager.removeListener(onRedraw)
                 MediaManager.removeListener(onMediaChange)
@@ -196,33 +198,12 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
 
         val stripBuilder = ActionStrip.Builder()
         when (mode) {
-            DashMode.IPTV -> {
-                stripBuilder
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(icon(R.drawable.ic_aa_prev))
-                            .setOnClickListener { VideoEngine.prevIptvChannel(carContext) }
-                            .build()
-                    )
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(icon(if (videoPlaying) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                            .setOnClickListener { VideoEngine.playPause(carContext) }
-                            .build()
-                    )
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(icon(R.drawable.ic_aa_next))
-                            .setOnClickListener { VideoEngine.nextIptvChannel(carContext) }
-                            .build()
-                    )
-            }
             DashMode.VIDEO -> {
                 stripBuilder
                     .addAction(
                         Action.Builder()
                             .setIcon(icon(R.drawable.ic_aa_prev))
-                            .setOnClickListener { VideoEngine.seekBy(-10_000L) }
+                            .setOnClickListener { VideoEngine.prevAction(carContext) }
                             .build()
                     )
                     .addAction(
@@ -234,7 +215,38 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                     .addAction(
                         Action.Builder()
                             .setIcon(icon(R.drawable.ic_aa_next))
-                            .setOnClickListener { VideoEngine.seekBy(10_000L) }
+                            .setOnClickListener { VideoEngine.nextAction(carContext) }
+                            .build()
+                    )
+            }
+            DashMode.DYNO -> {
+                stripBuilder
+                    .addAction(
+                        Action.Builder()
+                            .setTitle("0.0G")
+                            .setOnClickListener {
+                                GForceManager.calibrateZero()
+                                CarToast.makeText(
+                                    carContext,
+                                    S.t(carContext, "G-метр откалиброван (0.0G)", "G-Force zero calibrated"),
+                                    CarToast.LENGTH_SHORT
+                                ).show()
+                                drawNow()
+                            }
+                            .build()
+                    )
+                    .addAction(
+                        Action.Builder()
+                            .setTitle(S.t(carContext, "СБРОС", "RESET"))
+                            .setOnClickListener {
+                                GForceManager.resetPeaks()
+                                CarToast.makeText(
+                                    carContext,
+                                    S.t(carContext, "Пики G-метра и Дино сброшены", "G-Force & Dyno peaks reset"),
+                                    CarToast.LENGTH_SHORT
+                                ).show()
+                                drawNow()
+                            }
                             .build()
                     )
             }
@@ -337,11 +349,12 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         }
         if (!sValid) return
         val mode = Prefs.getDashMode(carContext)
-        val videoActive = (mode == DashMode.IPTV || mode == DashMode.VIDEO) && VideoEngine.hasActiveVideo()
+        val videoActive = mode == DashMode.VIDEO && VideoEngine.hasActiveVideo()
         compositor.renderFrame(
             videoActive = videoActive,
             videoWidth = VideoEngine.videoWidth,
-            videoHeight = VideoEngine.videoHeight
+            videoHeight = VideoEngine.videoHeight,
+            fillCrop = Prefs.isVideoFillMode(carContext)
         ) { c, w, h ->
             renderer.draw(c, w, h, visCopy)
         }

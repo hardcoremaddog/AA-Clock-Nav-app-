@@ -73,6 +73,18 @@ object YouTubeResolver {
 
         val clients = listOf(
             YtClient(
+                name = "ANDROID_VR",
+                version = "1.62.27",
+                idNum = "28",
+                ua = "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+            ) { c ->
+                c.put("deviceMake", "Oculus")
+                c.put("deviceModel", "Quest 3")
+                c.put("androidSdkVersion", 32)
+                c.put("osName", "Android")
+                c.put("osVersion", "12L")
+            },
+            YtClient(
                 name = "IOS",
                 version = "20.10.4",
                 idNum = "5",
@@ -82,18 +94,6 @@ object YouTubeResolver {
                 c.put("deviceModel", "iPhone16,2")
                 c.put("osName", "iPhone")
                 c.put("osVersion", "18.3.2.22D82")
-            },
-            YtClient(
-                name = "ANDROID_VR",
-                version = "1.60.19",
-                idNum = "28",
-                ua = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-            ) { c ->
-                c.put("deviceMake", "Oculus")
-                c.put("deviceModel", "Quest 3")
-                c.put("androidSdkVersion", 32)
-                c.put("osName", "Android")
-                c.put("osVersion", "12L")
             },
             YtClient(
                 name = "ANDROID",
@@ -107,18 +107,27 @@ object YouTubeResolver {
             }
         )
 
+        val collected = mutableListOf<ResolvedVideo>()
+        var workingClients = 0
         val errors = mutableListOf<String>()
         for (client in clients) {
             try {
                 val (res, err) = queryInnerTube(videoId, client, url)
-                if (res.isNotEmpty()) return res
-                if (err != null) errors.add(err)
+                if (res.isNotEmpty()) {
+                    collected.addAll(res)
+                    workingClients++
+                    if (workingClients >= 2) break
+                } else if (err != null) {
+                    errors.add(err)
+                }
             } catch (e: Exception) {
                 val err = "${client.name}: ${e.javaClass.simpleName} ${e.message}"
                 errors.add(err)
                 Log.w(TAG, "InnerTube ${client.name} failed for $videoId: $err", e)
             }
         }
+        val deduped = collected.distinctBy { it.streamUrl to it.audioUrl }
+        if (deduped.isNotEmpty()) return deduped
         lastError = errors.joinToString(" | ").ifBlank { "не удалось извлечь поток" }
         return emptyList()
     }
@@ -283,7 +292,7 @@ object YouTubeResolver {
             ResolvedVideo(title, author, it, originalUrl, isYouTube = true, userAgent = client.ua)
         }
 
-        val candidates = if (isLive && hlsCandidate != null) {
+        val candidates = if ((isLive || client.name == "IOS") && hlsCandidate != null) {
             listOfNotNull(hlsCandidate, muxedCandidate, adaptiveCandidate)
         } else {
             // VOD: prefer adaptive HD MP4+M4A, then muxed MP4, then HLS manifest

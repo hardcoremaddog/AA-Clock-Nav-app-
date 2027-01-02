@@ -39,6 +39,8 @@ object VideoEngine {
     private const val BROWSER_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
+    enum class MediaSourceKind { NONE, IPTV, DIRECT }
+
     private data class StreamCandidate(
         val uriStr: String,
         val title: String,
@@ -63,7 +65,7 @@ object VideoEngine {
     @Volatile private var lastRawVideoTitle: String? = null
     private val pendingCandidates = ArrayDeque<StreamCandidate>()
 
-    @Volatile var activeMode: DashMode? = null
+    @Volatile var currentSourceKind: MediaSourceKind = MediaSourceKind.NONE
     @Volatile var isPlaying: Boolean = false
     @Volatile var isBuffering: Boolean = false
     @Volatile var currentTitle: String = ""
@@ -234,11 +236,11 @@ object VideoEngine {
         }
     }
 
-    private fun startCandidates(appCtx: Context, mode: DashMode, candidates: List<StreamCandidate>) {
+    private fun startCandidates(appCtx: Context, kind: MediaSourceKind, candidates: List<StreamCandidate>) {
         if (candidates.isEmpty()) return
         val first = candidates.first()
         lastAppCtx = appCtx.applicationContext
-        activeMode = mode
+        currentSourceKind = kind
         currentUrl = first.uriStr
         currentTitle = first.title
         currentSubtitle = first.subtitle
@@ -278,15 +280,28 @@ object VideoEngine {
 
     fun hasActiveVideo(): Boolean = currentUrl.isNotBlank() && (isPlaying || isBuffering || videoWidth > 0)
 
-    fun showBanner(durationMs: Long = 4000L) {
-        bannerUntilMs = System.currentTimeMillis() + durationMs
+    fun isIptvActive(ctx: Context): Boolean =
+        currentSourceKind == MediaSourceKind.IPTV ||
+            (currentSourceKind == MediaSourceKind.NONE && IptvRepository.getChannels(ctx).isNotEmpty())
+
+    fun prevAction(ctx: Context) {
+        if (currentSourceKind == MediaSourceKind.DIRECT) {
+            seekBy(-10_000L)
+        } else {
+            prevIptvChannel(ctx)
+        }
     }
 
-    fun clearStaleError(mode: DashMode) {
-        if (activeMode != mode && errorText.isNotBlank()) {
-            errorText = ""
-            notifyAllListeners()
+    fun nextAction(ctx: Context) {
+        if (currentSourceKind == MediaSourceKind.DIRECT) {
+            seekBy(10_000L)
+        } else {
+            nextIptvChannel(ctx)
         }
+    }
+
+    fun showBanner(durationMs: Long = 4000L) {
+        bannerUntilMs = System.currentTimeMillis() + durationMs
     }
 
     fun playIptvChannel(ctx: Context, channel: IptvChannel, index: Int = -1) {
@@ -294,7 +309,7 @@ object VideoEngine {
         val all = IptvRepository.getChannels(appCtx)
         activeChannelIndex = if (index >= 0) index else all.indexOfFirst { it.url == channel.url }
         Prefs.setLastIptvUrl(appCtx, channel.url)
-        Prefs.setDashMode(appCtx, DashMode.IPTV)
+        Prefs.setDashMode(appCtx, DashMode.VIDEO)
 
         val base = StreamCandidate(
             uriStr = channel.url,
@@ -308,7 +323,7 @@ object VideoEngine {
         } else {
             listOf(base)
         }
-        startCandidates(appCtx, DashMode.IPTV, list)
+        startCandidates(appCtx, MediaSourceKind.IPTV, list)
     }
 
     fun playLastOrFirstIptvChannel(ctx: Context): Boolean {
@@ -322,9 +337,8 @@ object VideoEngine {
     }
 
     fun ensureModeReady(ctx: Context, mode: DashMode) {
-        clearStaleError(mode)
-        if (mode == DashMode.IPTV) {
-            if (activeMode != DashMode.IPTV || (!isPlaying && !isBuffering && currentUrl.isBlank() && errorText.isBlank())) {
+        if (mode == DashMode.VIDEO) {
+            if (!isPlaying && !isBuffering && currentUrl.isBlank() && errorText.isBlank()) {
                 playLastOrFirstIptvChannel(ctx)
             }
         }
@@ -354,7 +368,7 @@ object VideoEngine {
         lastAppCtx = appCtx
         lastRawVideoInput = rawInput
         lastRawVideoTitle = customTitle
-        activeMode = DashMode.VIDEO
+        currentSourceKind = MediaSourceKind.DIRECT
         if (switchToVideoMode) Prefs.setDashMode(appCtx, DashMode.VIDEO)
         isBuffering = true
         errorText = ""
@@ -397,7 +411,7 @@ object VideoEngine {
                     }
                 }
             }
-            startCandidates(appCtx, DashMode.VIDEO, cands)
+            startCandidates(appCtx, MediaSourceKind.DIRECT, cands)
         }
     }
 
@@ -407,7 +421,7 @@ object VideoEngine {
         val uri = Uri.fromFile(File(filePath)).toString()
         startCandidates(
             appCtx,
-            DashMode.VIDEO,
+            MediaSourceKind.DIRECT,
             listOf(StreamCandidate(uri, name, S.t(appCtx, "Локальный файл", "Local file")))
         )
     }
@@ -423,9 +437,9 @@ object VideoEngine {
                 }
                 showBanner(2500L)
             } else if (ctx != null) {
-                if (Prefs.getDashMode(ctx) == DashMode.IPTV) {
-                    playLastOrFirstIptvChannel(ctx)
-                } else if (lastRawVideoInput.isNotBlank()) {
+                if (currentSourceKind == MediaSourceKind.DIRECT && lastRawVideoInput.isNotBlank()) {
+                    playSharedOrDirectUrl(ctx, lastRawVideoInput, lastRawVideoTitle)
+                } else if (!playLastOrFirstIptvChannel(ctx) && lastRawVideoInput.isNotBlank()) {
                     playSharedOrDirectUrl(ctx, lastRawVideoInput, lastRawVideoTitle)
                 }
             }
@@ -446,7 +460,7 @@ object VideoEngine {
             pendingCandidates.clear()
             player?.stop()
             player?.clearMediaItems()
-            activeMode = null
+            currentSourceKind = MediaSourceKind.NONE
             isPlaying = false
             isBuffering = false
             currentUrl = ""

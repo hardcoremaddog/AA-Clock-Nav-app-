@@ -341,7 +341,8 @@ object ObdManager {
                 }
 
                 notifyData()
-                val sleepMs = if (demoLaunch || Prefs.getDashMode(appCtx) == DashMode.SPORT_DRAG) 80L else 500L
+                val curMode = Prefs.getDashMode(appCtx)
+                val sleepMs = if (demoLaunch || curMode == DashMode.SPORT_DRAG || curMode == DashMode.DYNO) 80L else 500L
                 try { Thread.sleep(sleepMs) } catch (_: InterruptedException) { break }
             }
         }.apply { isDaemon = true; start() }
@@ -698,7 +699,8 @@ object ObdManager {
                             task.onDone(result)
                         }
 
-                        val isSportDrag = Prefs.getDashMode(appCtx) == DashMode.SPORT_DRAG
+                        val curMode = Prefs.getDashMode(appCtx)
+                        val isSportDrag = curMode == DashMode.SPORT_DRAG || curMode == DashMode.DYNO
                         val activeIds = when {
                             isSportDrag -> listOf(
                                 SensorType.SPEED.id,

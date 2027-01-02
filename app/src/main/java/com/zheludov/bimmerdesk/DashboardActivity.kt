@@ -59,10 +59,10 @@ class DashboardActivity : Activity() {
             WeatherManager.refreshIfNeeded(this@DashboardActivity)
             dashView.invalidate()
             val mode = Prefs.getDashMode(this@DashboardActivity)
-            val videoBusy = (mode == DashMode.IPTV || mode == DashMode.VIDEO) &&
+            val videoBusy = mode == DashMode.VIDEO &&
                 (VideoEngine.isPlaying || VideoEngine.isBuffering || System.currentTimeMillis() < VideoEngine.bannerUntilMs)
             val delay = when {
-                mode == DashMode.SPORT_DRAG || DragRaceManager.isArmedOrRunning() -> 85L
+                mode == DashMode.SPORT_DRAG || mode == DashMode.DYNO || DragRaceManager.isArmedOrRunning() -> 75L
                 ObdManager.isBoostAlertActive() -> 85L
                 videoBusy -> 1000L
                 MediaManager.getState(this@DashboardActivity).isPlaying && Prefs.isShowPlayer(this@DashboardActivity) -> 1000L
@@ -107,7 +107,7 @@ class DashboardActivity : Activity() {
                     val s = Surface(surface)
                     phoneVideoSurface = s
                     val mode = Prefs.getDashMode(this@DashboardActivity)
-                    if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+                    if (mode == DashMode.VIDEO) {
                         VideoEngine.attachPhoneSurface(s)
                         applyVideoFitTransform()
                     }
@@ -142,17 +142,23 @@ class DashboardActivity : Activity() {
                     invalidate()
                     return@setOnClickListener
                 }
-                if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
-                    if (mode == DashMode.IPTV && (!VideoEngine.hasActiveVideo() || VideoEngine.errorText.isNotBlank())) {
-                        if (IptvRepository.getChannels(this@DashboardActivity).isNotEmpty()) {
-                            openIptvPicker()
-                        } else {
-                            openSettings()
-                        }
-                        return@setOnClickListener
-                    }
-                    VideoEngine.showBanner(4000L)
+                if (mode == DashMode.DYNO) {
+                    GForceManager.calibrateZero()
+                    Toast.makeText(
+                        this@DashboardActivity,
+                        S.t(this@DashboardActivity, "G-метр откалиброван (0.0G)", "G-Force zero calibrated"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     invalidate()
+                    return@setOnClickListener
+                }
+                if (mode == DashMode.VIDEO) {
+                    if (!VideoEngine.hasActiveVideo() && IptvRepository.getChannels(this@DashboardActivity).isNotEmpty()) {
+                        openIptvPicker()
+                    } else {
+                        VideoEngine.showBanner(4000L)
+                        invalidate()
+                    }
                     return@setOnClickListener
                 }
                 if (!ObdManager.isActiveOrDemo(this@DashboardActivity)) {
@@ -166,6 +172,33 @@ class DashboardActivity : Activity() {
                     } else {
                         openSettings()
                     }
+                }
+            }
+            setOnLongClickListener {
+                when (Prefs.getDashMode(this@DashboardActivity)) {
+                    DashMode.DYNO -> {
+                        GForceManager.resetPeaks()
+                        Toast.makeText(
+                            this@DashboardActivity,
+                            S.t(this@DashboardActivity, "Пики G-метра и Дино сброшены", "G-Force & Dyno peaks reset"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        invalidate()
+                        true
+                    }
+                    DashMode.VIDEO -> {
+                        val next = !Prefs.isVideoFillMode(this@DashboardActivity)
+                        Prefs.setVideoFillMode(this@DashboardActivity, next)
+                        applyVideoFitTransform()
+                        Toast.makeText(
+                            this@DashboardActivity,
+                            if (next) S.t(this@DashboardActivity, "Масштаб видео: Заполнить", "Video scale: Fill (Crop)")
+                            else S.t(this@DashboardActivity, "Масштаб видео: Вписать", "Video scale: Fit"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        true
+                    }
+                    else -> false
                 }
             }
         }
@@ -186,21 +219,19 @@ class DashboardActivity : Activity() {
 
         prevBtn = circleActionBtn(R.drawable.ic_aa_prev) {
             when (Prefs.getDashMode(this)) {
-                DashMode.IPTV -> VideoEngine.prevIptvChannel(this)
-                DashMode.VIDEO -> VideoEngine.seekBy(-10_000L)
+                DashMode.VIDEO -> VideoEngine.prevAction(this)
                 else -> MediaManager.previous()
             }
         }
         playPauseBtn = circleActionBtn(R.drawable.ic_aa_play) {
             when (Prefs.getDashMode(this)) {
-                DashMode.IPTV, DashMode.VIDEO -> VideoEngine.playPause(this)
+                DashMode.VIDEO -> VideoEngine.playPause(this)
                 else -> MediaManager.playPause()
             }
         }
         nextBtn = circleActionBtn(R.drawable.ic_aa_next) {
             when (Prefs.getDashMode(this)) {
-                DashMode.IPTV -> VideoEngine.nextIptvChannel(this)
-                DashMode.VIDEO -> VideoEngine.seekBy(10_000L)
+                DashMode.VIDEO -> VideoEngine.nextAction(this)
                 else -> MediaManager.next()
             }
         }
@@ -258,7 +289,7 @@ class DashboardActivity : Activity() {
 
         syncVideoSurfaceAndVisibility()
         val resumeMode = Prefs.getDashMode(this)
-        if (resumeMode == DashMode.IPTV || resumeMode == DashMode.VIDEO) {
+        if (resumeMode == DashMode.VIDEO) {
             VideoEngine.ensureModeReady(this, resumeMode)
         }
         updatePlayIcon()
@@ -277,7 +308,7 @@ class DashboardActivity : Activity() {
 
     private fun syncVideoSurfaceAndVisibility() {
         val mode = Prefs.getDashMode(this)
-        val videoMode = mode == DashMode.IPTV || mode == DashMode.VIDEO
+        val videoMode = mode == DashMode.VIDEO
         val targetVis = if (videoMode) View.VISIBLE else View.GONE
         if (videoTextureView.visibility != targetVis) {
             videoTextureView.visibility = targetVis
@@ -308,14 +339,25 @@ class DashboardActivity : Activity() {
         }
         val viewAspect = tw.toFloat() / th.toFloat()
         val videoAspect = vw.toFloat() / vh.toFloat()
+        val fillCrop = Prefs.isVideoFillMode(this)
         val scaleX: Float
         val scaleY: Float
-        if (videoAspect > viewAspect) {
-            scaleX = 1f
-            scaleY = viewAspect / videoAspect
+        if (!fillCrop) {
+            if (videoAspect > viewAspect) {
+                scaleX = 1f
+                scaleY = viewAspect / videoAspect
+            } else {
+                scaleX = videoAspect / viewAspect
+                scaleY = 1f
+            }
         } else {
-            scaleX = videoAspect / viewAspect
-            scaleY = 1f
+            if (videoAspect > viewAspect) {
+                scaleX = videoAspect / viewAspect
+                scaleY = 1f
+            } else {
+                scaleX = 1f
+                scaleY = viewAspect / videoAspect
+            }
         }
         val matrix = Matrix()
         matrix.setScale(scaleX, scaleY, tw / 2f, th / 2f)
@@ -330,6 +372,7 @@ class DashboardActivity : Activity() {
     override fun onPause() {
         super.onPause()
         mainHandler.removeCallbacks(ticker)
+        GForceManager.stop()
         ObdManager.removeListeners(onRedraw, onRedraw)
         WeatherManager.removeListener(onRedraw)
         MediaManager.removeListener(onRedraw)
@@ -359,8 +402,8 @@ class DashboardActivity : Activity() {
     private fun updateControlsForOrientation(isPortrait: Boolean) {
         val mode = Prefs.getDashMode(this)
         val vis = when (mode) {
-            DashMode.IPTV, DashMode.VIDEO -> View.VISIBLE
-            DashMode.SPORT_DRAG, DashMode.LOUNGE -> View.GONE
+            DashMode.VIDEO -> View.VISIBLE
+            DashMode.SPORT_DRAG, DashMode.DYNO, DashMode.LOUNGE -> View.GONE
             DashMode.TELEMETRY -> {
                 val playerShown = renderer.isPlayerVisible()
                 if (isPortrait || !playerShown) View.GONE else View.VISIBLE
@@ -369,13 +412,13 @@ class DashboardActivity : Activity() {
         if (prevBtn.visibility != vis) prevBtn.visibility = vis
         if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
         if (nextBtn.visibility != vis) nextBtn.visibility = vis
-        val chVis = if (mode == DashMode.IPTV) View.VISIBLE else View.GONE
+        val chVis = if (mode == DashMode.VIDEO) View.VISIBLE else View.GONE
         if (channelsBtn.visibility != chVis) channelsBtn.visibility = chVis
     }
 
     private fun updatePlayIcon() {
         val mode = Prefs.getDashMode(this)
-        val playing = if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+        val playing = if (mode == DashMode.VIDEO) {
             VideoEngine.isPlaying
         } else {
             MediaManager.getState(this).isPlaying

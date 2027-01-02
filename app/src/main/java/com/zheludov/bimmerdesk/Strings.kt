@@ -25,8 +25,8 @@ object S {
         DashMode.TELEMETRY -> t(ctx, "Телеметрия", "Telemetry")
         DashMode.LOUNGE -> t(ctx, "Лаунж (часы)", "Lounge (Clock)")
         DashMode.SPORT_DRAG -> t(ctx, "Спорт / Драг", "Sport / Drag")
-        DashMode.IPTV -> t(ctx, "IPTV / ТВ", "IPTV / Live TV")
-        DashMode.VIDEO -> t(ctx, "Видео / YouTube", "Video / YouTube")
+        DashMode.DYNO -> t(ctx, "G-Метр / Дино", "G-Force / Dyno")
+        DashMode.VIDEO -> t(ctx, "Видео / ТВ", "Video / TV")
     }
 
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {

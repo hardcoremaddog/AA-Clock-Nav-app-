@@ -24,9 +24,18 @@ class ShareReceiverActivity : Activity() {
                         runOnUiThread {
                             val msg = err ?: S.t(this, "Плейлист добавлен! Каналов: $cnt", "Playlist added! Channels: $cnt")
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                            if (err == null && cnt > 0) {
+                                VideoEngine.playLastOrFirstIptvChannel(this)
+                                if (!VideoEngine.hasCarSurface()) {
+                                    startActivity(
+                                        Intent(this, DashboardActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
                         }
                     }
-                    Prefs.setDashMode(this, DashMode.IPTV)
+                    Prefs.setDashMode(this, DashMode.VIDEO)
                 } else {
                     VideoEngine.playSharedOrDirectUrl(this, text, customTitle = subject, switchToVideoMode = true)
                     if (!VideoEngine.hasCarSurface()) {

@@ -95,7 +95,7 @@ enum class DashMode(val id: String) {
     TELEMETRY("telemetry"),
     LOUNGE("lounge"),
     SPORT_DRAG("sport_drag"),
-    IPTV("iptv"),
+    DYNO("dyno"),
     VIDEO("video")
 }
 
@@ -555,7 +555,8 @@ object Prefs {
     // === Experimental: Режимы экрана, пресеты, видео/IPTV, спорт/драг ===
 
     fun getDashMode(ctx: Context): DashMode {
-        val id = sp(ctx).getString("dash_mode", DashMode.TELEMETRY.id) ?: DashMode.TELEMETRY.id
+        val raw = sp(ctx).getString("dash_mode", DashMode.TELEMETRY.id) ?: DashMode.TELEMETRY.id
+        val id = if (raw == "iptv") DashMode.VIDEO.id else raw
         return DashMode.values().firstOrNull { it.id == id } ?: DashMode.TELEMETRY
     }
 
@@ -567,6 +568,12 @@ object Prefs {
     fun isVideoHudEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("video_hud_enabled", true)
     fun setVideoHudEnabled(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("video_hud_enabled", v).apply()
+        notifyChanged()
+    }
+
+    fun isVideoFillMode(ctx: Context): Boolean = sp(ctx).getBoolean("video_fill_mode", false)
+    fun setVideoFillMode(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("video_fill_mode", v).apply()
         notifyChanged()
     }
 

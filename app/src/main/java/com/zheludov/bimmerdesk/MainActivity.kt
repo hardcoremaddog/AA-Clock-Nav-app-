@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var iptvStatusTv: TextView
     private lateinit var pickIptvBtn: Button
     private lateinit var videoHudSwitch: Switch
+    private lateinit var videoFillSwitch: Switch
     private lateinit var voiceAlertsSwitch: Switch
     private lateinit var shiftLightValTv: TextView
     private lateinit var dtcResultTv: TextView
@@ -429,7 +430,6 @@ class MainActivity : Activity() {
                 }
                 setOnClickListener {
                     Prefs.setDashMode(this@MainActivity, mode)
-                    VideoEngine.clearStaleError(mode)
                     refreshAllUi()
                 }
             }
@@ -551,6 +551,11 @@ class MainActivity : Activity() {
             Prefs.setVideoHudEnabled(this, it)
         }
         expCard.addView(videoHudSwitch)
+
+        videoFillSwitch = switchRow(S.t(this, "Заполнить экран видео (Crop)", "Fill Video Screen (Crop)"), Prefs.isVideoFillMode(this)) {
+            Prefs.setVideoFillMode(this, it)
+        }
+        expCard.addView(videoFillSwitch)
 
         voiceAlertsSwitch = switchRow(S.t(this, "Голосовые алерты (TTS)", "Voice Alerts (TTS)"), Prefs.isVoiceAlertsEnabled(this)) {
             Prefs.setVoiceAlertsEnabled(this, it)
@@ -1173,6 +1178,8 @@ class MainActivity : Activity() {
 
         val hudOn = Prefs.isVideoHudEnabled(this)
         if (videoHudSwitch.isChecked != hudOn) videoHudSwitch.isChecked = hudOn
+        val fillOn = Prefs.isVideoFillMode(this)
+        if (videoFillSwitch.isChecked != fillOn) videoFillSwitch.isChecked = fillOn
         val ttsOn = Prefs.isVoiceAlertsEnabled(this)
         if (voiceAlertsSwitch.isChecked != ttsOn) voiceAlertsSwitch.isChecked = ttsOn
 

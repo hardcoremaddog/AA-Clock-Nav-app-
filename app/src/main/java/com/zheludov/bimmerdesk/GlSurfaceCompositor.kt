@@ -55,6 +55,7 @@ class GlSurfaceCompositor {
     @Volatile private var lastVideoActive = false
     @Volatile private var lastVideoW = 0
     @Volatile private var lastVideoH = 0
+    @Volatile private var lastFillCrop = false
     private var lastOverlayDraw: ((Canvas, Int, Int) -> Unit)? = null
 
     private var overlayBitmap: Bitmap? = null
@@ -133,11 +134,13 @@ class GlSurfaceCompositor {
         videoActive: Boolean,
         videoWidth: Int,
         videoHeight: Int,
+        fillCrop: Boolean = false,
         drawOverlay: (Canvas, Int, Int) -> Unit
     ) {
         lastVideoActive = videoActive
         lastVideoW = videoWidth
         lastVideoH = videoHeight
+        lastFillCrop = fillCrop
         lastOverlayDraw = drawOverlay
 
         glHandler.post {
@@ -172,7 +175,7 @@ class GlSurfaceCompositor {
                 }
                 drawOverlay(c, width, height)
 
-                drawGlScene(bmp, videoActive, videoWidth, videoHeight, updateTexImage = true)
+                drawGlScene(bmp, videoActive, videoWidth, videoHeight, fillCrop, updateTexImage = true)
             } catch (_: Exception) {}
         }
     }
@@ -215,6 +218,7 @@ class GlSurfaceCompositor {
         videoActive: Boolean,
         videoW: Int,
         videoH: Int,
+        fillCrop: Boolean,
         updateTexImage: Boolean
     ) {
         if (eglSurface == EGL14.EGL_NO_SURFACE) return
@@ -238,10 +242,18 @@ class GlSurfaceCompositor {
             if (videoW > 0 && videoH > 0 && width > 0 && height > 0) {
                 val screenAspect = width.toFloat() / height.toFloat()
                 val videoAspect = videoW.toFloat() / videoH.toFloat()
-                if (videoAspect > screenAspect) {
-                    Matrix.scaleM(mvpMatrix, 0, 1f, screenAspect / videoAspect, 1f)
+                if (!fillCrop) {
+                    if (videoAspect > screenAspect) {
+                        Matrix.scaleM(mvpMatrix, 0, 1f, screenAspect / videoAspect, 1f)
+                    } else {
+                        Matrix.scaleM(mvpMatrix, 0, videoAspect / screenAspect, 1f, 1f)
+                    }
                 } else {
-                    Matrix.scaleM(mvpMatrix, 0, videoAspect / screenAspect, 1f, 1f)
+                    if (videoAspect > screenAspect) {
+                        Matrix.scaleM(mvpMatrix, 0, videoAspect / screenAspect, 1f, 1f)
+                    } else {
+                        Matrix.scaleM(mvpMatrix, 0, 1f, screenAspect / videoAspect, 1f)
+                    }
                 }
             }
             GLES20.glDisable(GLES20.GL_BLEND)
@@ -350,7 +362,7 @@ class GlSurfaceCompositor {
                 val bmp = overlayBitmap
                 if (lastVideoActive && bmp != null && !released && eglSurface != EGL14.EGL_NO_SURFACE) {
                     try {
-                        drawGlScene(bmp, true, lastVideoW, lastVideoH, updateTexImage = true)
+                        drawGlScene(bmp, true, lastVideoW, lastVideoH, lastFillCrop, updateTexImage = true)
                     } catch (_: Exception) {}
                 }
             }, glHandler)
