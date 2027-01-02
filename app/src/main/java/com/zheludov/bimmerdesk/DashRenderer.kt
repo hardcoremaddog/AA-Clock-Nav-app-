@@ -91,14 +91,14 @@ class DashRenderer(private val ctx: Context) {
     }
 
     internal fun isPlayerVisible(isSmallTile: Boolean = false, isSplitCoolwalk: Boolean = false): Boolean {
+        if (Prefs.getDashMode(ctx) != DashMode.TELEMETRY) return false
         if (!ObdManager.isActiveOrDemo(ctx)) return false
         return Prefs.isShowPlayer(ctx) && !isSmallTile && !isSplitCoolwalk
     }
 
     fun draw(canvas: Canvas, width: Int, height: Int, visibleArea: Rect, isPhone: Boolean = false) {
+        val mode = Prefs.getDashMode(ctx)
         val theme = Prefs.getTheme(ctx)
-        drawCachedBackdrop(canvas, width, height, theme)
-
         val hasVis = visibleArea.width() > 40 && visibleArea.height() > 40
         val area = if (hasVis) RectF(visibleArea) else RectF(0f, 0f, width.toFloat(), height.toFloat())
 
@@ -111,8 +111,19 @@ class DashRenderer(private val ctx: Context) {
 
         ObdManager.compactScreenActive = isSmallTile
 
-        val obdActive = ObdManager.isActiveOrDemo(ctx)
-        if (!obdActive) {
+        if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+            drawVideoHudOverlay(canvas, area, theme, mode, isPhone)
+            return
+        }
+
+        if (mode == DashMode.SPORT_DRAG) {
+            SportDragRenderer.drawWithContext(ctx, canvas, area, theme, isSmallTile, isPhone)
+            return
+        }
+
+        drawCachedBackdrop(canvas, width, height, theme)
+
+        if (mode == DashMode.LOUNGE || !ObdManager.isActiveOrDemo(ctx)) {
             drawStandbyDashboard(canvas, area, theme, isSmallTile, isPhone)
             return
         }
@@ -132,6 +143,150 @@ class DashRenderer(private val ctx: Context) {
             drawFullscreenCockpit(canvas, area, height.toFloat(), theme, showPlayer, isPhone)
         } else {
             styleRenderer.drawFullscreen(canvas, area, height.toFloat(), theme, style, showPlayer, isPhone)
+        }
+    }
+
+    private fun drawVideoHudOverlay(
+        canvas: Canvas,
+        area: RectF,
+        theme: DashTheme,
+        mode: DashMode,
+        isPhone: Boolean
+    ) {
+        val hasVideo = VideoEngine.hasActiveVideo()
+        val pad = min(area.width(), area.height()) * 0.032f
+
+        if (!hasVideo || VideoEngine.errorText.isNotBlank()) {
+            canvas.drawColor(0xFF050608.toInt())
+            val title = if (mode == DashMode.IPTV) {
+                S.t(ctx, "IPTV / Онлайн-ТВ", "IPTV / Live TV")
+            } else {
+                S.t(ctx, "Видео / YouTube", "Video / YouTube")
+            }
+            val hint = when {
+                VideoEngine.errorText.isNotBlank() -> VideoEngine.errorText
+                VideoEngine.isBuffering -> S.t(ctx, "Буферизация потока...", "Buffering stream...")
+                mode == DashMode.IPTV -> S.t(
+                    ctx,
+                    "Откройте меню ⚙ → IPTV / Видео и выберите канал или добавьте M3U-плейлист на телефоне",
+                    "Open ⚙ → IPTV / Video and pick a channel or add an M3U playlist on your phone"
+                )
+                else -> S.t(
+                    ctx,
+                    "В YouTube или браузере нажмите «Поделиться → BimmerDesk», либо выберите видео в меню ⚙",
+                    "Tap Share → BimmerDesk in YouTube or pick a video from ⚙ menu"
+                )
+            }
+            val boxW = min(area.width() * 0.84f, 680f)
+            val boxH = min(area.height() * 0.56f, 220f)
+            val box = RectF(
+                area.centerX() - boxW / 2f,
+                area.centerY() - boxH / 2f,
+                area.centerX() + boxW / 2f,
+                area.centerY() + boxH / 2f
+            )
+            cardPaint.color = 0xFF0D1118.toInt()
+            canvas.drawRoundRect(box, 18f, 18f, cardPaint)
+            borderPaint.color = if (VideoEngine.errorText.isNotBlank()) 0x88FF3B30.toInt() else 0x5500A8E8.toInt()
+            borderPaint.strokeWidth = 2f
+            canvas.drawRoundRect(box, 18f, 18f, borderPaint)
+
+            headerPaint.textAlign = Paint.Align.CENTER
+            headerPaint.textSize = max(20f, min(box.height() * 0.22f, 34f))
+            headerPaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawText(title, box.centerX(), box.top + box.height() * 0.36f, headerPaint)
+
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = max(14f, min(box.height() * 0.13f, 22f))
+                color = if (VideoEngine.errorText.isNotBlank()) 0xFFFF8A80.toInt() else 0xFFAEB9C9.toInt()
+                textAlign = Paint.Align.CENTER
+            }
+            val truncated = TextUtils.ellipsize(hint, tp, box.width() * 0.88f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(truncated, box.centerX(), box.top + box.height() * 0.68f, tp)
+            headerPaint.textAlign = Paint.Align.LEFT
+            return
+        }
+
+        // Video is playing: keep canvas transparent and draw optional mini-HUD pills!
+        val showHud = Prefs.isVideoHudEnabled(ctx)
+        val showBanner = System.currentTimeMillis() < VideoEngine.bannerUntilMs || VideoEngine.isBuffering
+
+        if (showHud) {
+            val parts = mutableListOf(currentTimeText())
+            if (ObdManager.isActiveOrDemo(ctx)) {
+                ObdManager.getValue(SensorType.COOLANT.id)?.let { parts.add("${S.t(ctx, "ОЖ", "C")} ${it.roundToInt()}°") }
+                ObdManager.getValue(SensorType.OIL.id)?.let { parts.add("${S.t(ctx, "Масло", "Oil")} ${it.roundToInt()}°") }
+                ObdManager.getValue(SensorType.ATF.id)?.let { parts.add("${S.t(ctx, "АКПП", "ATF")} ${it.roundToInt()}°") }
+            }
+            val hudStr = parts.joinToString("  •  ")
+            val ts = if (isPhone) 20f else max(16f, min(area.height() * 0.046f, 24f))
+            headerPaint.textAlign = Paint.Align.LEFT
+            headerPaint.textSize = ts
+            val tw = headerPaint.measureText(hudStr)
+            val pill = RectF(area.left + pad, area.top + pad * 0.7f, area.left + pad + tw + ts * 1.4f, area.top + pad * 0.7f + ts * 1.85f)
+            cardPaint.color = 0xB806080C.toInt()
+            canvas.drawRoundRect(pill, ts * 0.5f, ts * 0.5f, cardPaint)
+            borderPaint.color = 0x44FFFFFF.toInt()
+            borderPaint.strokeWidth = 1.5f
+            canvas.drawRoundRect(pill, ts * 0.5f, ts * 0.5f, borderPaint)
+            headerPaint.color = 0xFFFFFFFF.toInt()
+            val ty = pill.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+            canvas.drawText(hudStr, pill.left + ts * 0.7f, ty, headerPaint)
+        }
+
+        // Overheat / overboost warning badge even during video!
+        val oil = ObdManager.getValue(SensorType.OIL.id)
+        val coolant = ObdManager.getValue(SensorType.COOLANT.id)
+        val atf = ObdManager.getValue(SensorType.ATF.id)
+        val warn = when {
+            oil != null && oil >= 115.0 -> S.t(ctx, "⚠ МАСЛО ${oil.roundToInt()}°C", "⚠ OIL ${oil.roundToInt()}°C")
+            coolant != null && coolant >= 108.0 -> S.t(ctx, "⚠ ПЕРЕГРЕВ ${coolant.roundToInt()}°C", "⚠ COOLANT ${coolant.roundToInt()}°C")
+            atf != null && atf >= 110.0 -> S.t(ctx, "⚠ АКПП ${atf.roundToInt()}°C", "⚠ ATF ${atf.roundToInt()}°C")
+            else -> null
+        }
+        if (warn != null) {
+            val ws = max(18f, min(area.height() * 0.052f, 26f))
+            headerPaint.textAlign = Paint.Align.RIGHT
+            headerPaint.textSize = ws
+            val ww = headerPaint.measureText(warn)
+            val wp = RectF(area.right - pad - ww - ws * 1.3f, area.top + pad * 0.7f, area.right - pad, area.top + pad * 0.7f + ws * 1.85f)
+            cardPaint.color = 0xE6C62828.toInt()
+            canvas.drawRoundRect(wp, ws * 0.5f, ws * 0.5f, cardPaint)
+            headerPaint.color = 0xFFFFFFFF.toInt()
+            val wy = wp.centerY() - (headerPaint.descent() + headerPaint.ascent()) / 2f
+            canvas.drawText(warn, wp.right - ws * 0.65f, wy, headerPaint)
+            headerPaint.textAlign = Paint.Align.LEFT
+        }
+
+        if (showBanner) {
+            val title = VideoEngine.currentTitle.ifBlank { mode.name }
+            val sub = if (VideoEngine.isBuffering) {
+                S.t(ctx, "Буферизация...", "Buffering...")
+            } else {
+                VideoEngine.currentSubtitle
+            }
+            val bannerH = max(54f, min(area.height() * 0.16f, 82f))
+            val bannerW = min(area.width() - pad * 2f, 620f)
+            val banner = RectF(area.left + pad, area.bottom - pad - bannerH, area.left + pad + bannerW, area.bottom - pad)
+            cardPaint.color = 0xCC06080C.toInt()
+            canvas.drawRoundRect(banner, 14f, 14f, cardPaint)
+            borderPaint.color = 0x5500A8E8.toInt()
+            borderPaint.strokeWidth = 1.5f
+            canvas.drawRoundRect(banner, 14f, 14f, borderPaint)
+
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = max(16f, bannerH * 0.30f)
+                color = 0xFFFFFFFF.toInt()
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+            val tStr = TextUtils.ellipsize(title, tp, banner.width() - 32f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(tStr, banner.left + 16f, banner.top + bannerH * 0.44f, tp)
+
+            tp.textSize = max(12f, bannerH * 0.22f)
+            tp.color = 0xFF9FB0C7.toInt()
+            tp.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            val sStr = TextUtils.ellipsize(sub, tp, banner.width() - 32f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(sStr, banner.left + 16f, banner.top + bannerH * 0.78f, tp)
         }
     }
 
@@ -1771,6 +1926,11 @@ class DashRenderer(private val ctx: Context) {
                 SensorType.AFR -> ((v - 10.0) / 8.0).coerceIn(0.0, 1.0).toFloat()
                 SensorType.MAF -> (v / 250.0).coerceIn(0.0, 1.0).toFloat()
                 SensorType.BARO -> ((v - 85.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.STFT, SensorType.LTFT -> ((v + 25.0) / 50.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.PEDAL -> (v / 100.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.ABS_LOAD -> (v / 160.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.EGT -> ((v - 100.0) / 900.0).coerceIn(0.0, 1.0).toFloat()
+                SensorType.GEAR -> (v / 8.0).coerceIn(0.0, 1.0).toFloat()
             }
         }
         val cs = Prefs.findCustomSensor(ctx, slotId) ?: return 0f
@@ -1784,7 +1944,7 @@ class DashRenderer(private val ctx: Context) {
         if (st != null) {
             return when (st) {
                 SensorType.COOLANT, SensorType.OIL, SensorType.INTAKE, SensorType.AMBIENT,
-                SensorType.ATF, SensorType.CABIN, SensorType.CATALYST ->
+                SensorType.ATF, SensorType.CABIN, SensorType.CATALYST, SensorType.EGT ->
                     Pair("${v.roundToInt()}", "°C")
                 SensorType.FUEL_FREE, SensorType.FUEL_REM ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitLiters(ctx))
@@ -1794,8 +1954,11 @@ class DashRenderer(private val ctx: Context) {
                     Pair(String.format(Locale.US, "%.1f", v), S.unitL100(ctx))
                 SensorType.BOOST ->
                     Pair(String.format(Locale.US, "%+.2f", v), "bar")
-                SensorType.LOAD, SensorType.THROTTLE, SensorType.TORQUE_PCT ->
+                SensorType.LOAD, SensorType.THROTTLE, SensorType.TORQUE_PCT,
+                SensorType.PEDAL, SensorType.ABS_LOAD ->
                     Pair("${v.roundToInt()}", "%")
+                SensorType.STFT, SensorType.LTFT ->
+                    Pair(String.format(Locale.US, "%+.1f", v), "%")
                 SensorType.VOLTAGE ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitVolt(ctx))
                 SensorType.RPM ->
@@ -1812,6 +1975,8 @@ class DashRenderer(private val ctx: Context) {
                     Pair(String.format(Locale.US, "%.1f", v), S.unitGs(ctx))
                 SensorType.BARO ->
                     Pair("${v.roundToInt()}", S.unitKpa(ctx))
+                SensorType.GEAR ->
+                    Pair(if (v.roundToInt() in 1..8) "D${v.roundToInt()}" else "N", "")
             }
         }
         val cs = Prefs.findCustomSensor(ctx, slotId)

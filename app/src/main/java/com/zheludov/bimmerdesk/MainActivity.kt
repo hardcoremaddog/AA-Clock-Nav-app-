@@ -57,6 +57,14 @@ class MainActivity : Activity() {
     private lateinit var customListBox: LinearLayout
     private lateinit var engBox: LinearLayout
 
+    private lateinit var modeBtns: Map<DashMode, Button>
+    private lateinit var videoUrlEt: EditText
+    private lateinit var iptvStatusTv: TextView
+    private lateinit var videoHudSwitch: Switch
+    private lateinit var voiceAlertsSwitch: Switch
+    private lateinit var shiftLightValTv: TextView
+    private lateinit var dtcResultTv: TextView
+
     private lateinit var cityEt: EditText
     private lateinit var yandexEt: EditText
     private lateinit var tankEt: EditText
@@ -72,6 +80,7 @@ class MainActivity : Activity() {
     private val weatherListener: () -> Unit = { runOnUiThread { updateWeatherUi() } }
     private var pendingNotifCheck = false
     private var isScanningSensors = false
+    private var isReadingDtc = false
     private val obdStateListener: () -> Unit = { runOnUiThread { if (::obdConnectBtn.isInitialized) refreshAllUi() } }
 
     private fun isAutoLaunchDash(): Boolean =
@@ -393,6 +402,269 @@ class MainActivity : Activity() {
         connCard.addView(secondaryBtn(S.t(this, "Мастер быстрой настройки (7 шагов)", "Quick Setup Wizard (7 Steps)")) {
             startActivity(Intent(this, SetupWizardActivity::class.java))
         })
+
+        // === Карточка Experimental: Режимы, IPTV, YouTube и Спорт ===
+        val expCard = createCard(S.t(this, "Experimental: Режимы, IPTV, YouTube и Спорт", "Experimental: Modes, IPTV, YouTube & Sport"))
+
+        expCard.addView(fieldLabel(S.t(this, "Режим экрана", "Screen Mode")))
+        val modeRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modeRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        val mMap = mutableMapOf<DashMode, Button>()
+        DashMode.values().forEachIndexed { idx, mode ->
+            val b = Button(this).apply {
+                text = S.modeTitle(this@MainActivity, mode)
+                isAllCaps = false
+                textSize = 12f
+                maxLines = 1
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx != 0 && idx != 3) leftMargin = dp(5)
+                }
+                setOnClickListener {
+                    Prefs.setDashMode(this@MainActivity, mode)
+                    refreshAllUi()
+                }
+            }
+            mMap[mode] = b
+            if (idx < 3) modeRow1.addView(b) else modeRow2.addView(b)
+        }
+        modeBtns = mMap
+        expCard.addView(modeRow1)
+        expCard.addView(modeRow2)
+
+        expCard.addView(fieldLabel(S.t(this, "Быстрые пресеты (1 клик)", "Quick Presets (1-Tap)")))
+        val presetRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val presetRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+        DashPreset.values().forEachIndexed { idx, preset ->
+            val b = Button(this).apply {
+                text = S.presetTitle(this@MainActivity, preset)
+                isAllCaps = false
+                textSize = 12f
+                maxLines = 1
+                setTextColor(Color.parseColor("#CBD5E1"))
+                background = roundedBg("#161D2B", "#273247", 12)
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx % 2 == 0) rightMargin = dp(4) else leftMargin = dp(4)
+                }
+                setOnClickListener {
+                    Prefs.applyPreset(this@MainActivity, preset)
+                    Toast.makeText(
+                        this@MainActivity,
+                        S.t(this@MainActivity, "Пресет: ${S.presetTitle(this@MainActivity, preset)}", "Preset: ${S.presetTitle(this@MainActivity, preset)}"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    refreshAllUi()
+                }
+            }
+            if (idx < 2) presetRow1.addView(b) else presetRow2.addView(b)
+        }
+        expCard.addView(presetRow1)
+        expCard.addView(presetRow2)
+
+        expCard.addView(fieldLabel(S.t(this, "YouTube / M3U8 / RTSP / Прямая ссылка", "YouTube / M3U8 / RTSP / Direct URL")))
+        videoUrlEt = inputField("", "https://youtu.be/... / .m3u8 / rtsp://")
+        expCard.addView(videoUrlEt)
+        expCard.addView(primaryBtn(S.t(this, "▶   Смотреть сейчас", "▶   Watch Now")) {
+            val url = videoUrlEt.text.toString().trim()
+            if (url.isBlank()) {
+                Toast.makeText(this, S.t(this, "Вставьте ссылку на видео или поток", "Enter a video or stream URL"), Toast.LENGTH_SHORT).show()
+                return@primaryBtn
+            }
+            VideoEngine.playSharedOrDirectUrl(this, url)
+            Toast.makeText(this, S.t(this, "Загрузка потока...", "Loading stream..."), Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, DashboardActivity::class.java))
+        })
+
+        expCard.addView(fieldLabel(S.t(this, "IPTV плейлисты (M3U)", "IPTV Playlists (M3U)")))
+        iptvStatusTv = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        expCard.addView(iptvStatusTv)
+        expCard.addView(secondaryBtn(S.t(this, "+ Добавить IPTV плейлист (M3U URL)", "+ Add IPTV Playlist (M3U URL)")) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(10), dp(20), dp(4))
+            }
+            val nameEt = inputField("IPTV", S.t(this, "Название плейлиста", "Playlist name"))
+            val urlEt = inputField("", "https://example.com/playlist.m3u")
+            box.addView(nameEt)
+            box.addView(urlEt.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            })
+            AlertDialog.Builder(this)
+                .setTitle(S.t(this, "Новый плейлист M3U", "New M3U Playlist"))
+                .setView(box)
+                .setPositiveButton(S.t(this, "Добавить и загрузить", "Add & Refresh")) { _, _ ->
+                    val plUrl = urlEt.text.toString().trim()
+                    if (plUrl.isBlank()) {
+                        Toast.makeText(this, S.t(this, "Укажите URL плейлиста", "Enter playlist URL"), Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    IptvRepository.addPlaylistUrl(this, nameEt.text.toString().trim(), plUrl)
+                    IptvRepository.refreshPlaylists(this) { count, err ->
+                        runOnUiThread {
+                            val msg = err ?: S.t(this, "Загружено каналов: $count", "Channels loaded: $count")
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                            refreshAllUi()
+                        }
+                    }
+                    refreshAllUi()
+                }
+                .setNegativeButton(S.t(this, "Отмена", "Cancel"), null)
+                .show()
+        })
+
+        val iptvBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        iptvBtnRow.addView(secondaryBtn(S.t(this, "Обновить каналы", "Refresh Channels")) {
+            IptvRepository.refreshPlaylists(this) { count, err ->
+                runOnUiThread {
+                    val msg = err ?: S.t(this, "Обновлено каналов: $count", "Channels updated: $count")
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    refreshAllUi()
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = dp(8); rightMargin = dp(4)
+            }
+        })
+        iptvBtnRow.addView(secondaryBtn(S.t(this, "Тестовые каналы", "Demo Channels")) {
+            val total = IptvRepository.addDemoChannels(this)
+            Toast.makeText(this, S.t(this, "Добавлены тестовые HLS! Всего: $total", "Demo HLS added! Total: $total"), Toast.LENGTH_SHORT).show()
+            refreshAllUi()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = dp(8); leftMargin = dp(4)
+            }
+        })
+        expCard.addView(iptvBtnRow)
+
+        videoHudSwitch = switchRow(S.t(this, "Мини-HUD поверх видео", "Mini-HUD Overlay on Video"), Prefs.isVideoHudEnabled(this)) {
+            Prefs.setVideoHudEnabled(this, it)
+        }
+        expCard.addView(videoHudSwitch)
+
+        voiceAlertsSwitch = switchRow(S.t(this, "Голосовые алерты (TTS)", "Voice Alerts (TTS)"), Prefs.isVoiceAlertsEnabled(this)) {
+            Prefs.setVoiceAlertsEnabled(this, it)
+        }
+        expCard.addView(voiceAlertsSwitch)
+
+        expCard.addView(fieldLabel(S.t(this, "Порог M Shift-Light (RPM)", "M Shift-Light Threshold (RPM)")))
+        val shiftRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg("#0C1018", "#1D2536", 12)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        shiftRow.addView(Button(this).apply {
+            text = "−"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#161D2B", "#273247", 10)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(42))
+            setOnClickListener {
+                val next = (Prefs.getShiftLightRpm(this@MainActivity) - 200).coerceIn(4600, 7400)
+                Prefs.setShiftLightRpm(this@MainActivity, next)
+                refreshAllUi()
+            }
+        })
+        shiftLightValTv = TextView(this).apply {
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        shiftRow.addView(shiftLightValTv)
+        shiftRow.addView(Button(this).apply {
+            text = "+"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#161D2B", "#273247", 10)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(42))
+            setOnClickListener {
+                val next = (Prefs.getShiftLightRpm(this@MainActivity) + 200).coerceIn(4600, 7400)
+                Prefs.setShiftLightRpm(this@MainActivity, next)
+                refreshAllUi()
+            }
+        })
+        expCard.addView(shiftRow)
+
+        expCard.addView(fieldLabel(S.t(this, "Диагностика ошибок (OBD DTC)", "OBD DTC Diagnostics")))
+        val dtcBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        dtcBtnRow.addView(secondaryBtn(S.t(this, "Прочитать ошибки", "Read DTC Codes")) {
+            if (isReadingDtc) return@secondaryBtn
+            isReadingDtc = true
+            dtcResultTv.text = S.t(this, "Читаю ошибки ЭБУ (Mode 03 / 07)...", "Reading ECU DTCs (Mode 03 / 07)...")
+            ObdManager.readDtcCodes(this) { codes, err ->
+                runOnUiThread {
+                    isReadingDtc = false
+                    dtcResultTv.text = when {
+                        err != null -> err
+                        codes.isEmpty() -> S.t(this, "Ошибок не найдено (0 DTC)", "No DTC codes found")
+                        else -> codes.joinToString("\n")
+                    }
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = dp(4); rightMargin = dp(4)
+            }
+        })
+        dtcBtnRow.addView(secondaryBtn(S.t(this, "Сбросить ошибки", "Clear DTC Codes")) {
+            AlertDialog.Builder(this)
+                .setTitle(S.t(this, "Сбросить ошибки ЭБУ?", "Clear ECU DTC Codes?"))
+                .setMessage(S.t(this, "Будет отправлена команда OBD-II Mode 04. Выполнять при включённом зажигании и заглушенном двигателе.", "Sends OBD-II Mode 04 command. Run with ignition ON and engine OFF."))
+                .setPositiveButton(S.t(this, "Сбросить", "Clear")) { _, _ ->
+                    dtcResultTv.text = S.t(this, "Отправка команды сброса (Mode 04)...", "Sending clear command (Mode 04)...")
+                    ObdManager.clearDtcCodes(this) { _, msg ->
+                        runOnUiThread {
+                            dtcResultTv.text = msg
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                .setNegativeButton(S.t(this, "Отмена", "Cancel"), null)
+                .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = dp(4); leftMargin = dp(4)
+            }
+        })
+        expCard.addView(dtcBtnRow)
+
+        dtcResultTv = TextView(this).apply {
+            text = S.t(this@MainActivity, "Нажмите «Прочитать ошибки» для проверки", "Tap 'Read DTC Codes' to scan")
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextIsSelectable(true)
+            background = roundedBg("#090C12", "#1E2636", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        expCard.addView(dtcResultTv)
 
         // === Карточка 2: Вид панели, сетка и датчики ===
         val uiCard = createCard(S.t(this, "Вид панели и сетка", "Dashboard Layout & Sensors"))
@@ -892,6 +1164,24 @@ class MainActivity : Activity() {
             btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
             btn.background = if (active) roundedBg("#1D4ED8", "#3B82F6", 12) else roundedBg("#0D111A", "#222B3E", 12)
         }
+
+        val curMode = Prefs.getDashMode(this)
+        modeBtns.forEach { (m, btn) -> styleToggle(btn, m == curMode) }
+
+        val plCount = Prefs.getIptvPlaylistUrls(this).size
+        val chCount = IptvRepository.getChannels(this).size
+        iptvStatusTv.text = S.t(
+            this,
+            "Плейлистов: $plCount • Каналов в кэше: $chCount",
+            "Playlists: $plCount • Cached channels: $chCount"
+        )
+
+        val hudOn = Prefs.isVideoHudEnabled(this)
+        if (videoHudSwitch.isChecked != hudOn) videoHudSwitch.isChecked = hudOn
+        val ttsOn = Prefs.isVoiceAlertsEnabled(this)
+        if (voiceAlertsSwitch.isChecked != ttsOn) voiceAlertsSwitch.isChecked = ttsOn
+
+        shiftLightValTv.text = "${Prefs.getShiftLightRpm(this)} RPM"
 
         val grid = Prefs.getGridCount(this)
         styleToggle(grid3Btn, grid == 3)

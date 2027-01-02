@@ -21,6 +21,28 @@ object S {
         DashStyle.CONTRAST -> t(ctx, "Контрастный", "Contrast")
     }
 
+    fun modeTitle(ctx: Context, mode: DashMode): String = when (mode) {
+        DashMode.TELEMETRY -> t(ctx, "Телеметрия", "Telemetry")
+        DashMode.LOUNGE -> t(ctx, "Лаунж (часы)", "Lounge (Clock)")
+        DashMode.SPORT_DRAG -> t(ctx, "Спорт / Драг", "Sport / Drag")
+        DashMode.IPTV -> t(ctx, "IPTV / ТВ", "IPTV / Live TV")
+        DashMode.VIDEO -> t(ctx, "Видео / YouTube", "Video / YouTube")
+    }
+
+    fun presetTitle(ctx: Context, preset: DashPreset): String = when (preset) {
+        DashPreset.CITY -> t(ctx, "Город", "City")
+        DashPreset.HIGHWAY -> t(ctx, "Трасса / Ночь", "Highway / Night")
+        DashPreset.ATTACK -> t(ctx, "Наваливаем (Stage 2)", "Attack (Stage 2)")
+        DashPreset.CINEMA -> t(ctx, "Парковка / Кино", "Parked / Cinema")
+    }
+
+    fun presetSubtitle(ctx: Context, preset: DashPreset): String = when (preset) {
+        DashPreset.CITY -> t(ctx, "Контрастный 3×3: ОЖ, Масло, Наддув + плеер", "Contrast 3×3: Coolant, Oil, Boost + player")
+        DashPreset.HIGHWAY -> t(ctx, "Лаунж: крупные часы, дата и погода", "Lounge: crisp clock, date & weather")
+        DashPreset.ATTACK -> t(ctx, "Спорт / Драг: Shift-Light, передача и 0–100", "Sport / Drag: Shift-Light, gear & 0–100")
+        DashPreset.CINEMA -> t(ctx, "IPTV / Видео с мини-HUD температур", "IPTV / Video with mini thermal HUD")
+    }
+
     fun profileTitle(ctx: Context, profile: CarProfile): String = when (profile) {
         CarProfile.F_SERIES -> t(ctx, "BMW F-серия", "BMW F-Series")
         CarProfile.G_SERIES -> t(ctx, "BMW G-серия", "BMW G-Series")
@@ -61,6 +83,12 @@ object S {
         SensorType.MAF -> t(ctx, "Воздух MAF", "MAF")
         SensorType.BARO -> t(ctx, "Атм. давл.", "Baro")
         SensorType.VOLTAGE -> t(ctx, "АКБ", "Battery")
+        SensorType.STFT -> t(ctx, "Корр. STFT", "STFT")
+        SensorType.LTFT -> t(ctx, "Корр. LTFT", "LTFT")
+        SensorType.PEDAL -> t(ctx, "Педаль газа", "Pedal")
+        SensorType.ABS_LOAD -> t(ctx, "Абс. нагр.", "Abs Load")
+        SensorType.EGT -> t(ctx, "Выхлоп EGT", "EGT")
+        SensorType.GEAR -> t(ctx, "Передача", "Gear")
     }
 
     // Полные названия в списках выбора и настройках
@@ -89,6 +117,12 @@ object S {
         SensorType.MAF -> t(ctx, "Массовый расход воздуха (MAF)", "Mass Air Flow (MAF)")
         SensorType.BARO -> t(ctx, "Атмосферное давление", "Barometric Pressure")
         SensorType.VOLTAGE -> t(ctx, "Напряжение бортовой сети", "Battery Voltage")
+        SensorType.STFT -> t(ctx, "Короткая коррекция топлива (STFT)", "Short Term Fuel Trim (STFT)")
+        SensorType.LTFT -> t(ctx, "Долгая коррекция топлива (LTFT)", "Long Term Fuel Trim (LTFT)")
+        SensorType.PEDAL -> t(ctx, "Положение педали газа (D)", "Accelerator Pedal Position")
+        SensorType.ABS_LOAD -> t(ctx, "Абсолютная нагрузка двигателя", "Absolute Engine Load")
+        SensorType.EGT -> t(ctx, "Температура выхлопных газов (EGT)", "Exhaust Gas Temperature (EGT)")
+        SensorType.GEAR -> t(ctx, "Расчётная передача (ZF 8HP)", "Estimated Gear (ZF 8HP)")
     }
 
     fun slotShortTitle(ctx: Context, slotId: String): String {

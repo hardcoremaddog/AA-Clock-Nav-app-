@@ -6,13 +6,17 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -26,12 +30,14 @@ import android.widget.Toast
 class DashboardActivity : Activity() {
 
     private lateinit var renderer: DashRenderer
+    private lateinit var videoTextureView: TextureView
     private lateinit var dashView: DashCanvasView
     private lateinit var prevBtn: ImageButton
     private lateinit var playPauseBtn: ImageButton
     private lateinit var nextBtn: ImageButton
     private lateinit var controlsBar: LinearLayout
 
+    private var phoneVideoSurface: Surface? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var insetLeft = 0
     private var insetRight = 0
@@ -40,6 +46,7 @@ class DashboardActivity : Activity() {
 
     private val onRedraw: () -> Unit = {
         mainHandler.post {
+            syncVideoSurfaceAndVisibility()
             updatePlayIcon()
             refreshPlayerControlsVisibility()
             dashView.invalidate()
@@ -50,8 +57,13 @@ class DashboardActivity : Activity() {
         override fun run() {
             WeatherManager.refreshIfNeeded(this@DashboardActivity)
             dashView.invalidate()
+            val mode = Prefs.getDashMode(this@DashboardActivity)
+            val videoBusy = (mode == DashMode.IPTV || mode == DashMode.VIDEO) &&
+                (VideoEngine.isPlaying || VideoEngine.isBuffering || System.currentTimeMillis() < VideoEngine.bannerUntilMs)
             val delay = when {
+                mode == DashMode.SPORT_DRAG || DragRaceManager.isArmedOrRunning() -> 85L
                 ObdManager.isBoostAlertActive() -> 85L
+                videoBusy -> 1000L
                 MediaManager.getState(this@DashboardActivity).isPlaying && Prefs.isShowPlayer(this@DashboardActivity) -> 1000L
                 else -> 2000L
             }
@@ -82,12 +94,58 @@ class DashboardActivity : Activity() {
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
+        videoTextureView = TextureView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.GONE
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                    phoneVideoSurface?.release()
+                    val s = Surface(surface)
+                    phoneVideoSurface = s
+                    val mode = Prefs.getDashMode(this@DashboardActivity)
+                    if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+                        VideoEngine.attachVideoSurface(s)
+                        applyVideoFitTransform()
+                    }
+                }
+
+                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                    applyVideoFitTransform()
+                }
+
+                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                    VideoEngine.attachVideoSurface(null)
+                    phoneVideoSurface?.release()
+                    phoneVideoSurface = null
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+            }
+        }
+        root.addView(videoTextureView)
+
         dashView = DashCanvasView().apply {
+            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             setOnClickListener {
+                val mode = Prefs.getDashMode(this@DashboardActivity)
+                if (mode == DashMode.SPORT_DRAG) {
+                    DragRaceManager.cycleMode(this@DashboardActivity)
+                    invalidate()
+                    return@setOnClickListener
+                }
+                if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+                    VideoEngine.showBanner(4000L)
+                    invalidate()
+                    return@setOnClickListener
+                }
                 if (!ObdManager.isActiveOrDemo(this@DashboardActivity)) {
                     if (Prefs.getAdapterAddress(this@DashboardActivity).isNotBlank()) {
                         ObdManager.connect(this@DashboardActivity)
@@ -117,9 +175,26 @@ class DashboardActivity : Activity() {
             }
         }
 
-        prevBtn = circleActionBtn(R.drawable.ic_aa_prev) { MediaManager.previous() }
-        playPauseBtn = circleActionBtn(R.drawable.ic_aa_play) { MediaManager.playPause() }
-        nextBtn = circleActionBtn(R.drawable.ic_aa_next) { MediaManager.next() }
+        prevBtn = circleActionBtn(R.drawable.ic_aa_prev) {
+            when (Prefs.getDashMode(this)) {
+                DashMode.IPTV -> VideoEngine.prevIptvChannel(this)
+                DashMode.VIDEO -> VideoEngine.seekBy(-10_000L)
+                else -> MediaManager.previous()
+            }
+        }
+        playPauseBtn = circleActionBtn(R.drawable.ic_aa_play) {
+            when (Prefs.getDashMode(this)) {
+                DashMode.IPTV, DashMode.VIDEO -> VideoEngine.playPause()
+                else -> MediaManager.playPause()
+            }
+        }
+        nextBtn = circleActionBtn(R.drawable.ic_aa_next) {
+            when (Prefs.getDashMode(this)) {
+                DashMode.IPTV -> VideoEngine.nextIptvChannel(this)
+                DashMode.VIDEO -> VideoEngine.seekBy(10_000L)
+                else -> MediaManager.next()
+            }
+        }
         controlsBar.addView(prevBtn)
         controlsBar.addView(playPauseBtn)
         controlsBar.addView(nextBtn)
@@ -165,14 +240,63 @@ class DashboardActivity : Activity() {
         ObdManager.addListeners(onRedraw, onRedraw)
         WeatherManager.addListener(onRedraw)
         MediaManager.addListener(onRedraw)
+        VideoEngine.addListener(onRedraw)
         Prefs.addListener(onRedraw)
 
+        syncVideoSurfaceAndVisibility()
         updatePlayIcon()
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
         mainHandler.removeCallbacks(ticker)
         mainHandler.post(ticker)
         dashView.invalidate()
+    }
+
+    private fun syncVideoSurfaceAndVisibility() {
+        val mode = Prefs.getDashMode(this)
+        val videoMode = mode == DashMode.IPTV || mode == DashMode.VIDEO
+        val targetVis = if (videoMode) View.VISIBLE else View.GONE
+        if (videoTextureView.visibility != targetVis) {
+            videoTextureView.visibility = targetVis
+        }
+        if (videoMode) {
+            val st = videoTextureView.surfaceTexture
+            if (videoTextureView.isAvailable && st != null) {
+                if (phoneVideoSurface == null || phoneVideoSurface?.isValid != true) {
+                    phoneVideoSurface?.release()
+                    phoneVideoSurface = Surface(st)
+                }
+                VideoEngine.attachVideoSurface(phoneVideoSurface)
+                applyVideoFitTransform()
+            }
+        } else if (phoneVideoSurface != null) {
+            VideoEngine.attachVideoSurface(null)
+        }
+    }
+
+    private fun applyVideoFitTransform() {
+        val vw = VideoEngine.videoWidth
+        val vh = VideoEngine.videoHeight
+        val tw = videoTextureView.width
+        val th = videoTextureView.height
+        if (vw <= 0 || vh <= 0 || tw <= 0 || th <= 0) {
+            videoTextureView.setTransform(Matrix())
+            return
+        }
+        val viewAspect = tw.toFloat() / th.toFloat()
+        val videoAspect = vw.toFloat() / vh.toFloat()
+        val scaleX: Float
+        val scaleY: Float
+        if (videoAspect > viewAspect) {
+            scaleX = 1f
+            scaleY = viewAspect / videoAspect
+        } else {
+            scaleX = videoAspect / viewAspect
+            scaleY = 1f
+        }
+        val matrix = Matrix()
+        matrix.setScale(scaleX, scaleY, tw / 2f, th / 2f)
+        videoTextureView.setTransform(matrix)
     }
 
     private fun refreshPlayerControlsVisibility() {
@@ -186,7 +310,15 @@ class DashboardActivity : Activity() {
         ObdManager.removeListeners(onRedraw, onRedraw)
         WeatherManager.removeListener(onRedraw)
         MediaManager.removeListener(onRedraw)
+        VideoEngine.removeListener(onRedraw)
         Prefs.removeListener(onRedraw)
+        VideoEngine.attachVideoSurface(null)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        phoneVideoSurface?.release()
+        phoneVideoSurface = null
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -202,15 +334,27 @@ class DashboardActivity : Activity() {
     }
 
     private fun updateControlsForOrientation(isPortrait: Boolean) {
-        val playerShown = renderer.isPlayerVisible()
-        val vis = if (isPortrait || !playerShown) View.GONE else View.VISIBLE
+        val mode = Prefs.getDashMode(this)
+        val vis = when (mode) {
+            DashMode.IPTV, DashMode.VIDEO -> View.VISIBLE
+            DashMode.SPORT_DRAG, DashMode.LOUNGE -> View.GONE
+            DashMode.TELEMETRY -> {
+                val playerShown = renderer.isPlayerVisible()
+                if (isPortrait || !playerShown) View.GONE else View.VISIBLE
+            }
+        }
         if (prevBtn.visibility != vis) prevBtn.visibility = vis
         if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
         if (nextBtn.visibility != vis) nextBtn.visibility = vis
     }
 
     private fun updatePlayIcon() {
-        val playing = MediaManager.getState(this).isPlaying
+        val mode = Prefs.getDashMode(this)
+        val playing = if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+            VideoEngine.isPlaying
+        } else {
+            MediaManager.getState(this).isPlaying
+        }
         if (lastKnownPlaying != playing) {
             lastKnownPlaying = playing
             playPauseBtn.setImageResource(if (playing) R.drawable.ic_aa_pause else R.drawable.ic_aa_play)
@@ -264,7 +408,10 @@ class DashboardActivity : Activity() {
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             if (w > 0 && h > 0) {
-                post { updateControlsForOrientation(h > w) }
+                post {
+                    updateControlsForOrientation(h > w)
+                    applyVideoFitTransform()
+                }
             }
         }
 

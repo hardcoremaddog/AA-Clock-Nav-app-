@@ -29,6 +29,7 @@
         android:label="BimmerDesk"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <meta-data
@@ -56,6 +57,18 @@
         <activity
             android:name=".SetupWizardActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:label="BimmerDesk • На экран авто"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".ClockCarAppService"

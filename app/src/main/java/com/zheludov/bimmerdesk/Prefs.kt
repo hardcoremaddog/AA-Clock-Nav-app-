@@ -57,7 +57,13 @@ enum class SensorType(
     AFR("afr", false, false, true),
     MAF("maf", false, false, true),
     BARO("baro", false, false, false),
-    VOLTAGE("voltage", false, false, false);
+    VOLTAGE("voltage", false, false, false),
+    STFT("stft", false, false, true),
+    LTFT("ltft", false, false, false),
+    PEDAL("pedal", false, false, true),
+    ABS_LOAD("abs_load", false, false, true),
+    EGT("egt", true, false, false),
+    GEAR("gear", false, false, true);
 
     companion object {
         fun byId(id: String): SensorType? = values().firstOrNull { it.id == id }
@@ -83,6 +89,21 @@ enum class DashStyle(val id: String) {
     STANDARD("standard"),
     MINIMAL("minimal"),
     CONTRAST("contrast")
+}
+
+enum class DashMode(val id: String) {
+    TELEMETRY("telemetry"),
+    LOUNGE("lounge"),
+    SPORT_DRAG("sport_drag"),
+    IPTV("iptv"),
+    VIDEO("video")
+}
+
+enum class DashPreset(val id: String) {
+    CITY("city"),
+    HIGHWAY("highway"),
+    ATTACK("attack"),
+    CINEMA("cinema")
 }
 
 enum class BackdropStyle { TRICOLOR, AMBER_GLOW, BLUE_GLOW, NONE }
@@ -536,5 +557,146 @@ object Prefs {
 
     fun setCachedCoords(ctx: Context, lat: Double, lon: Double) {
         sp(ctx).edit().putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).apply()
+    }
+
+    // === Experimental: Режимы экрана, пресеты, видео/IPTV, спорт/драг ===
+
+    fun getDashMode(ctx: Context): DashMode {
+        val id = sp(ctx).getString("dash_mode", DashMode.TELEMETRY.id) ?: DashMode.TELEMETRY.id
+        return DashMode.values().firstOrNull { it.id == id } ?: DashMode.TELEMETRY
+    }
+
+    fun setDashMode(ctx: Context, mode: DashMode) {
+        sp(ctx).edit().putString("dash_mode", mode.id).apply()
+        notifyChanged()
+    }
+
+    fun applyPreset(ctx: Context, preset: DashPreset) {
+        when (preset) {
+            DashPreset.CITY -> {
+                setStyle(ctx, DashStyle.CONTRAST)
+                setGridCount(ctx, 3)
+                setShowPlayer(ctx, true)
+                setTopSlotId(ctx, 0, SensorType.COOLANT.id)
+                setTopSlotId(ctx, 1, SensorType.OIL.id)
+                setTopSlotId(ctx, 2, SensorType.BOOST.id)
+                setBottomSlotId(ctx, 0, SensorType.ATF.id)
+                setBottomSlotId(ctx, 1, SensorType.INTAKE.id)
+                setBottomSlotId(ctx, 2, SensorType.FUEL_REM.id)
+                setDashMode(ctx, DashMode.TELEMETRY)
+            }
+            DashPreset.HIGHWAY -> {
+                setDashMode(ctx, DashMode.LOUNGE)
+            }
+            DashPreset.ATTACK -> {
+                setStyle(ctx, DashStyle.CONTRAST)
+                setTopSlotId(ctx, 0, SensorType.BOOST.id)
+                setTopSlotId(ctx, 1, SensorType.OIL.id)
+                setTopSlotId(ctx, 2, SensorType.ATF.id)
+                setBottomSlotId(ctx, 0, SensorType.TIMING.id)
+                setBottomSlotId(ctx, 1, SensorType.INTAKE.id)
+                setBottomSlotId(ctx, 2, SensorType.AFR.id)
+                setDashMode(ctx, DashMode.SPORT_DRAG)
+            }
+            DashPreset.CINEMA -> {
+                setVideoHudEnabled(ctx, true)
+                val target = if (getLastIptvUrl(ctx).isNotBlank()) DashMode.IPTV else DashMode.VIDEO
+                setDashMode(ctx, target)
+            }
+        }
+    }
+
+    fun isVideoHudEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("video_hud_enabled", true)
+    fun setVideoHudEnabled(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("video_hud_enabled", v).apply()
+        notifyChanged()
+    }
+
+    fun getShiftLightRpm(ctx: Context): Int = sp(ctx).getInt("shift_light_rpm", 6200).coerceIn(4500, 7500)
+    fun setShiftLightRpm(ctx: Context, rpm: Int) {
+        sp(ctx).edit().putInt("shift_light_rpm", rpm.coerceIn(4500, 7500)).apply()
+        notifyChanged()
+    }
+
+    fun isVoiceAlertsEnabled(ctx: Context): Boolean = sp(ctx).getBoolean("voice_alerts_enabled", false)
+    fun setVoiceAlertsEnabled(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("voice_alerts_enabled", v).apply()
+        notifyChanged()
+    }
+
+    fun getIptvPlaylistUrls(ctx: Context): List<Pair<String, String>> {
+        val raw = sp(ctx).getString("iptv_playlists_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "IPTV")
+                    val url = o.optString("url", "")
+                    if (url.isNotBlank()) add(name to url)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setIptvPlaylistUrls(ctx: Context, list: List<Pair<String, String>>) {
+        val arr = JSONArray()
+        list.forEach { (name, url) ->
+            arr.put(JSONObject().put("name", name.trim()).put("url", url.trim()))
+        }
+        sp(ctx).edit().putString("iptv_playlists_json", arr.toString()).apply()
+        notifyChanged()
+    }
+
+    fun getLastIptvUrl(ctx: Context): String = sp(ctx).getString("last_iptv_url", "") ?: ""
+    fun setLastIptvUrl(ctx: Context, url: String) {
+        sp(ctx).edit().putString("last_iptv_url", url.trim()).apply()
+    }
+
+    fun getVideoHistory(ctx: Context): List<Pair<String, String>> {
+        val raw = sp(ctx).getString("video_history_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title", "Video")
+                    val url = o.optString("url", "")
+                    if (url.isNotBlank()) add(title to url)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addVideoHistory(ctx: Context, title: String, url: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
+        val cur = getVideoHistory(ctx).filterNot { it.second == cleanUrl }
+        val updated = (listOf(title.trim().ifBlank { cleanUrl } to cleanUrl) + cur).take(20)
+        val arr = JSONArray()
+        updated.forEach { (t, u) -> arr.put(JSONObject().put("title", t).put("url", u)) }
+        sp(ctx).edit().putString("video_history_json", arr.toString()).apply()
+        notifyChanged()
+    }
+
+    fun getDragBest0100Ms(ctx: Context): Long = sp(ctx).getLong("drag_best_0_100_ms", 0L)
+    fun setDragBest0100Ms(ctx: Context, ms: Long) {
+        sp(ctx).edit().putLong("drag_best_0_100_ms", ms.coerceAtLeast(0L)).apply()
+        notifyChanged()
+    }
+
+    fun getDragBest100200Ms(ctx: Context): Long = sp(ctx).getLong("drag_best_100_200_ms", 0L)
+    fun setDragBest100200Ms(ctx: Context, ms: Long) {
+        sp(ctx).edit().putLong("drag_best_100_200_ms", ms.coerceAtLeast(0L)).apply()
+        notifyChanged()
+    }
+
+    fun resetDragBests(ctx: Context) {
+        sp(ctx).edit().remove("drag_best_0_100_ms").remove("drag_best_100_200_ms").apply()
+        notifyChanged()
     }
 }
