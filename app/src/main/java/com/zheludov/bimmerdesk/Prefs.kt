@@ -568,7 +568,11 @@ object Prefs {
     fun cycleNextDashMode(ctx: Context): DashMode {
         val all = DashMode.values()
         val cur = getDashMode(ctx)
-        val next = all[(all.indexOf(cur) + 1) % all.size]
+        var idx = (all.indexOf(cur) + 1) % all.size
+        if (!ObdManager.isActiveOrDemo(ctx) && cur == DashMode.TELEMETRY && all[idx] == DashMode.LOUNGE) {
+            idx = (idx + 1) % all.size
+        }
+        val next = all[idx]
         setDashMode(ctx, next)
         return next
     }

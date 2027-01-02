@@ -87,7 +87,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
         val showControls = computeShowMediaStrip()
         val dragState = DragRaceManager.state
         val kind = VideoEngine.currentSourceKind
-        val hasQ = VideoEngine.availableQualities.size > 1
+        val hasQ = kind == VideoEngine.MediaSourceKind.DIRECT && VideoEngine.availableQualities.size > 1
         val curFav = kind == VideoEngine.MediaSourceKind.IPTV && Prefs.isFavoriteIptv(carContext, VideoEngine.currentUrl)
         if (lastDashMode != mode ||
             lastKnownPlaying != playing ||
