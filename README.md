@@ -36,7 +36,7 @@ Switch between five dedicated operating modes directly from the head unit or sma
 | Mode | Purpose | Key Capabilities |
 | :--- | :--- | :--- |
 | **Telemetry** | Daily driving cockpit | Live OBD-II & BMW UDS gauges, `3×3` / `4×4` fullscreen layouts, Coolwalk split-screen adaptation, compact `4`/`6`/`8`-sensor Coolwalk tile, integrated `1:1` album-art media card, and automatic Clock & Weather standby when OBD is disconnected. |
-| **Clock** | Minimalist standby screen | Clean digital clock, weekday, date, and city weather with hourly forecast. When OBD is inactive, mode cycling automatically skips duplicate standby steps. |
+| **Clock** | Minimalist standby screen | Clean digital clock, weekday, date, and city weather with hourly forecast. |
 | **Sport / Drag** | Track & acceleration telemetry | 24-segment Shift-Light bar (configurable `4600–7400 RPM` threshold), calculated transmission gear (`D1–D8`), thermal warm-up readiness indicator (`Warming Up` / `Ready`), `0–100` & `100–200 km/h` timer with linear sub-sample interpolation, persistent personal bests, and Demo launch simulation. |
 | **G-Force / Power** | Chassis dynamics & output | Real-time accelerometer G-Force radar with 18-point trail, 4-axis peak hold, tap-to-zero calibration, and automatic idle stop; estimated horsepower and torque (`MAF` or `Boost + RPM + Load`), 20-segment bars with peak markers, and a live boost/power sparkline chart. |
 | **Video / TV** | Parked multimedia playback | Media3 ExoPlayer 1.4.1 composited with Canvas overlays via OpenGL ES 2.0 (`GlSurfaceCompositor`) onto both Android Auto and smartphone surfaces: IPTV (`M3U`/`M3U8`), YouTube via Android Share, and local video files. Switching away from Video mode stops playback automatically. |
@@ -213,7 +213,6 @@ adb install -r -i com.android.vending BimmerDesk-v1.2.0.apk
 | Video Compositing | EGL14 / OpenGL ES 2.0 (`GlSurfaceCompositor`) |
 | Vehicle Communication | Bluetooth SPP (RFCOMM), ELM327 AT protocol, ISO-TP / BMW UDS (`6F1`) |
 | Weather Providers | Open-Meteo REST API, optional Yandex Weather API |
-| CI & Signing | GitHub Actions (`ubuntu-22.04`, JDK 17, persistent keystore via secret) |
 
 ---
 
@@ -235,15 +234,13 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`.
 docker run --rm -t -v "$(pwd):/project" -w /project ghcr.io/cirruslabs/android-sdk:34 ./gradlew assembleDebug --no-daemon
 ```
 
-> **Note on signing:** If a local `debug.keystore` is placed in the repository root (git-ignored), Gradle automatically uses it to sign debug builds so updates install cleanly over official releases.
-
 ---
 
 ## Support the Project
 
 BimmerDesk is free and open-source software maintained independently. If the project is useful to you and you would like to support ongoing development:
 
-* **Boosty (International & RU):** [boosty.to/mddg](https://boosty.to/mddg)
+* **Boosty:** [boosty.to/mddg](https://boosty.to/mddg)
 
 ---
 
