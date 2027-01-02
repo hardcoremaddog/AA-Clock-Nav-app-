@@ -701,7 +701,7 @@ class IptvManagerScreen(carContext: CarContext) : Screen(carContext) {
         val list = ItemList.Builder()
             .addItem(
                 Row.Builder()
-                    .setTitle(S.t(carContext, "★ Избранное ($favCount)", "★ Favorites ($favCount)"))
+                    .setTitle(S.t(carContext, "Избранное ($favCount)", "Favorites ($favCount)"))
                     .setBrowsable(true)
                     .setOnClickListener { screenManager.push(IptvChannelListScreen(carContext, IptvChannelListScreen.FilterMode.FAVORITES)) }
                     .build()
@@ -951,7 +951,7 @@ class IptvChannelListScreen(
         }
 
         val baseTitle = when (filterMode) {
-            FilterMode.FAVORITES -> S.t(carContext, "★ Избранное", "★ Favorites")
+            FilterMode.FAVORITES -> S.t(carContext, "Избранное", "Favorites")
             FilterMode.RECENT -> S.t(carContext, "Недавние", "Recent")
             FilterMode.GROUP -> group?.trim()?.ifBlank { null } ?: S.t(carContext, "Группа", "Group")
             FilterMode.ALL -> S.t(carContext, "Все каналы", "All Channels")

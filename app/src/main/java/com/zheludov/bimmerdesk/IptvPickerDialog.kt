@@ -66,7 +66,7 @@ object IptvPickerDialog {
             setPadding(dp(6), dp(8), dp(6), dp(8))
         }
         val tabAll = makeTabBtn(S.t(activity, "Все", "All"))
-        val tabFav = makeTabBtn(S.t(activity, "★ Избранное", "★ Favorites"))
+        val tabFav = makeTabBtn(S.t(activity, "Избранное", "Favorites"))
         val tabRec = makeTabBtn(S.t(activity, "Недавние", "Recent"))
         tabRow.addView(tabAll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
         tabRow.addView(tabFav, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })

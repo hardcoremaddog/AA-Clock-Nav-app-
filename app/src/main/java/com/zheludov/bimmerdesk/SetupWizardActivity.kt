@@ -485,8 +485,6 @@ class SetupWizardActivity : Activity() {
                 DashStyle.STANDARD -> S.t(this, "Карточки и дуговые шкалы", "Cards and arc gauges")
                 DashStyle.MINIMAL -> S.t(this, "Кольцевые шкалы без рамок", "Frameless ring gauges")
                 DashStyle.CONTRAST -> S.t(this, "Контрастные шкалы без размытия", "High-contrast crisp dials")
-                DashStyle.SPORT_DIALS -> S.t(this, "Аналого-цифровые шкалы со стрелкой", "Analog-digital needle dials")
-                DashStyle.PRO_BARS -> S.t(this, "Горизонтальные полосы с MIN/MAX", "Horizontal bars with MIN/MAX")
             }
             addSelectCard(S.styleTitle(this, st), sub, st == curStyle) {
                 Prefs.setStyle(this, st)
@@ -604,7 +602,7 @@ class SetupWizardActivity : Activity() {
             setTextColor(Color.WHITE)
         }
         val boostSubTv = TextView(this).apply {
-            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Красная зона с %.2f bar (80%% шкалы)", curBoost * 0.8), String.format(Locale.US, "Red alert above %.2f bar (80%% of scale)", curBoost * 0.8))
+            text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Порог предупреждения: %.2f bar", curBoost * 0.8), String.format(Locale.US, "Warning threshold: %.2f bar", curBoost * 0.8))
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, dp(2), 0, dp(10))
@@ -616,8 +614,8 @@ class SetupWizardActivity : Activity() {
                 override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
                     val v = 0.8 + prog * 0.1
                     Prefs.setBoostMaxBar(this@SetupWizardActivity, v)
-                    boostValTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Максимум шкалы наддува: %.1f bar", v), String.format(Locale.US, "Boost Gauge Max: %.1f bar", v))
-                    boostSubTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Красная зона с %.2f bar (80%% шкалы)", v * 0.8), String.format(Locale.US, "Red alert above %.2f bar (80%% of scale)", v * 0.8))
+                    boostValTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Предел шкалы наддува: %.1f bar", v), String.format(Locale.US, "Boost Max: %.1f bar", v))
+                    boostSubTv.text = S.t(this@SetupWizardActivity, String.format(Locale.US, "Порог предупреждения: %.2f bar", v * 0.8), String.format(Locale.US, "Warning threshold: %.2f bar", v * 0.8))
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -654,7 +652,7 @@ class SetupWizardActivity : Activity() {
         boostCard.addView(rangeRow)
         contentBox.addView(boostCard)
 
-        addSectionLabel(S.t(this, "Верхний ряд (круглые шкалы)", "Top Row (Circular Gauges)"))
+        addSectionLabel(S.t(this, "Верхний ряд датчиков", "Top Sensors"))
         val topIds = Prefs.getTopSlotIds(this)
         for (i in 0 until grid) {
             addSelectCard(
@@ -664,7 +662,7 @@ class SetupWizardActivity : Activity() {
             ) { pickSensorDialog(isTop = true, slotIdx = i) }
         }
 
-        addSectionLabel(S.t(this, "Нижняя строка показателей", "Bottom Telemetry Bar"))
+        addSectionLabel(S.t(this, "Нижний ряд датчиков", "Bottom Sensors"))
         val botIds = Prefs.getBottomSlotIds(this)
         for (i in 0 until grid) {
             addSelectCard(
@@ -795,7 +793,7 @@ class SetupWizardActivity : Activity() {
 
     private fun pickAdapterDialog() {
         if (!ObdManager.hasBtPermission(this)) {
-            Toast.makeText(this, S.t(this, "Сначала выдайте доступ к Bluetooth (пункт 1)", "Grant Bluetooth permission first (step 1)"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, S.t(this, "Сначала разрешите доступ к Bluetooth", "Grant Bluetooth permission first"), Toast.LENGTH_SHORT).show()
             return
         }
         val list = ObdManager.getPairedDevices(this)

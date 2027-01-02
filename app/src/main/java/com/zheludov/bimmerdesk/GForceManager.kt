@@ -159,7 +159,7 @@ object GForceManager : SensorEventListener {
         val demo = Prefs.isDemoMode(ctx)
         val rpm = ObdManager.getValue(SensorType.RPM.id) ?: 0.0
         val maf = ObdManager.getValue(SensorType.MAF.id)
-        val boost = ObdManager.getValue(SensorType.BOOST.id) ?: 0.0
+        val boost = (ObdManager.getValue(SensorType.BOOST.id) ?: 0.0).coerceAtLeast(0.0)
         val load = ObdManager.getValue(SensorType.LOAD.id) ?: ObdManager.getValue(SensorType.ABS_LOAD.id)
 
         synchronized(this) {

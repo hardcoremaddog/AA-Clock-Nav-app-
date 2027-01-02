@@ -22,7 +22,7 @@ class ShareReceiverActivity : Activity() {
                     IptvRepository.addPlaylistUrl(this, subject ?: "Shared M3U", url)
                     IptvRepository.refreshPlaylists(this) { cnt, err ->
                         runOnUiThread {
-                            val msg = err ?: S.t(this, "Плейлист добавлен! Каналов: $cnt", "Playlist added! Channels: $cnt")
+                            val msg = err ?: S.t(this, "Плейлист добавлен. Каналов: $cnt", "Playlist added. Channels: $cnt")
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                             if (err == null && cnt > 0) {
                                 VideoEngine.playLastOrFirstIptvChannel(this)
@@ -46,7 +46,7 @@ class ShareReceiverActivity : Activity() {
                     }
                     Toast.makeText(
                         this,
-                        S.t(this, "Отправлено на экран BimmerDesk...", "Sent to BimmerDesk car screen..."),
+                        S.t(this, "Запуск видео...", "Opening video..."),
                         Toast.LENGTH_SHORT
                     ).show()
                 }

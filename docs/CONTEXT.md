@@ -101,7 +101,7 @@ cd C:\BimmerDesk
 Разработка ведётся строго в отдельной ветке **`experimental`** (не мержится в `dev` / `main` без явной команды).
 
 - **Режимы экрана (`DashMode`):** `TELEMETRY`, `LOUNGE`, `SPORT_DRAG`, `DYNO`, `VIDEO` (объединённый «Видео / ТВ»: IPTV + YouTube + локальные; переключение с `VIDEO` на другой режим останавливает воспроизведение; быстрый цикл кнопкой `ic_aa_mode` слева от `⚙`).
-- **Шаблоны дизайна (`DashStyle`, независимые от темы):** `STANDARD`, `MINIMAL`, `CONTRAST`, `SPORT_DIALS` (круглые шкалы со стрелкой BMW/Porsche), `PRO_BARS` (горизонтальные сегментные полосы с `MIN/MAX` за поездку).
+- **Шаблоны дизайна (`DashStyle`, независимые от темы):** `STANDARD`, `MINIMAL`, `CONTRAST`.
 - **Android Auto (`ClockCarAppService.kt`):** `NavigationTemplate` с **двумя панелями** — верхняя `ActionStrip` (контекст + смена режима + `⚙`) и боковая `MapActionStrip` (управление треками `[⏮] [▶/⏸] [⏭]` всегда при включённом плеере / играющей музыке, а в `VIDEO` + кнопка менеджера каналов).
 - **Композитор Android Auto (`GlSurfaceCompositor.kt`):** EGL14 / OpenGL ES 2.0 `HandlerThread`, смешивающий OES-текстуру `ExoPlayer` и Canvas-оверлей (мини-HUD внизу по центру **без часов** + Smart-TV OSD-баннер с номером канала, `★`, `След:` и бейджем качества YouTube) без конфликта продюсеров; поддержка **Fit / Fill (Crop)** (только явный тумблер в настройках, без случайного долгого тапа).
 - **Видео и IPTV (`VideoEngine.kt`, `YouTubeChunkedDataSource.kt`, `IptvRepository.kt`, `IptvPlaylistManagerDialog.kt`, `IptvPickerDialog.kt`, `YouTubeResolver.kt`, `ShareReceiverActivity.kt`):**

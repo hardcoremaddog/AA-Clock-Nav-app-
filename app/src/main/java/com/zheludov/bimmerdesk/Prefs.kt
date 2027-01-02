@@ -88,9 +88,7 @@ enum class PhoneOrientation(val id: String) { AUTO("auto"), LANDSCAPE("landscape
 enum class DashStyle(val id: String) {
     STANDARD("standard"),
     MINIMAL("minimal"),
-    CONTRAST("contrast"),
-    SPORT_DIALS("sport_dials"),
-    PRO_BARS("pro_bars")
+    CONTRAST("contrast")
 }
 
 enum class DashMode(val id: String) {

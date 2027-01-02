@@ -819,14 +819,7 @@ class MainActivity : Activity() {
         uiCard.addView(boostRow)
 
         uiCard.addView(fieldLabel(S.t(this, "Стиль дизайна", "Design Style")))
-        val styleRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val styleRow2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-        }
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val sMap = mutableMapOf<DashStyle, Button>()
         DashStyle.values().forEachIndexed { idx, st ->
             val b = Button(this).apply {
@@ -836,16 +829,15 @@ class MainActivity : Activity() {
                 maxLines = 1
                 setPadding(dp(4), dp(10), dp(4), dp(10))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx != 0 && idx != 3) leftMargin = dp(4)
+                    if (idx > 0) leftMargin = dp(4)
                 }
                 setOnClickListener { Prefs.setStyle(this@MainActivity, st); refreshAllUi() }
             }
             sMap[st] = b
-            if (idx < 3) styleRow1.addView(b) else styleRow2.addView(b)
+            styleRow.addView(b)
         }
         styleBtns = sMap
-        uiCard.addView(styleRow1)
-        uiCard.addView(styleRow2)
+        uiCard.addView(styleRow)
 
         uiCard.addView(fieldLabel(S.t(this, "Цветовая тема", "Color Theme")))
         val themeRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

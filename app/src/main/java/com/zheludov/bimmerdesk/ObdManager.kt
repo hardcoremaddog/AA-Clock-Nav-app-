@@ -294,7 +294,7 @@ object ObdManager {
                 } else {
                     speedKmh = 86.0 + sin(t * 0.4) * 18.0
                     rpmVal = 2600.0 + sin(t * 0.9) * 1200.0
-                    boost = 0.65 + sin(t) * 0.72
+                    boost = (0.65 + sin(t) * 0.72).coerceAtLeast(0.0)
                     gearVal = estimateZf8HpGear(rpmVal, speedKmh).toDouble()
                 }
 
@@ -807,7 +807,7 @@ object ObdManager {
                                     sendCmd(out, inp, "010B", 900)?.let { r ->
                                         parseHex(r, "41", "0B")?.let { h ->
                                             val mapKpa = h.substring(0, 2).toInt(16).toDouble()
-                                            val bar = (mapKpa - baroKpa) / 100.0
+                                            val bar = ((mapKpa - baroKpa) / 100.0).coerceAtLeast(0.0)
                                             values[s.id] = bar
                                             updatePeakBoost(bar)
                                         }

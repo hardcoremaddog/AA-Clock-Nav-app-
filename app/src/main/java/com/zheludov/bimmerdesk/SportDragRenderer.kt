@@ -136,9 +136,9 @@ object SportDragRenderer {
 
         // Warm-up guard pill top-left
         val pillText = if (readyWarm) {
-            S.t(ctx, "● READY", "● READY")
+            S.t(ctx, "ГОТОВ", "READY")
         } else {
-            S.t(ctx, "● ПРОГРЕВ", "● WARM-UP")
+            S.t(ctx, "ПРОГРЕВ", "WARM-UP")
         }
         val pillSize = max(12f, min(rect.height() * 0.11f, 20f))
         boldPaint.textSize = pillSize
@@ -211,7 +211,7 @@ object SportDragRenderer {
 
         val padX = rect.width() * 0.06f
         val stateLabel = when (DragRaceManager.state) {
-            DragRaceManager.DragState.IDLE -> S.t(ctx, "DRAGY • НАЖМИТЕ ДЛЯ СТАРТА", "DRAGY • TAP TO ARM")
+            DragRaceManager.DragState.IDLE -> S.t(ctx, "ЗАМЕР РАЗГОНА", "ACCELERATION TIMER")
             DragRaceManager.DragState.ARMED_0_100 -> S.t(ctx, "ГОТОВ: 0 → 100 КМ/Ч", "ARMED: 0 → 100 KM/H")
             DragRaceManager.DragState.ARMED_100_200 -> S.t(ctx, "ГОТОВ: 100 → 200 КМ/Ч", "ARMED: 100 → 200 KM/H")
             DragRaceManager.DragState.RUNNING_0_100 -> S.t(ctx, "ЗАМЕР 0 → 100...", "TIMING 0 → 100...")
@@ -278,7 +278,7 @@ object SportDragRenderer {
         val cells = listOf(
             Triple(
                 S.t(ctx, "НАДДУВ", "BOOST"),
-                if (boost != null) String.format(Locale.US, "%+.2f bar", boost) else "--",
+                if (boost != null) String.format(Locale.US, "%.2f bar", boost.coerceAtLeast(0.0)) else "--",
                 if (boost != null && boost > ObdManager.boostAlertBar) 0xFFFF3B30.toInt() else theme.accent
             ),
             Triple(

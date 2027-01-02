@@ -173,13 +173,13 @@ class DashRenderer(private val ctx: Context) {
                 VideoEngine.isBuffering -> S.t(ctx, "Буферизация потока...", "Buffering stream...")
                 isPhone -> S.t(
                     ctx,
-                    "Нажмите ☰ для каналов IPTV, ▶ для запуска или отправьте видео через «Поделиться»",
-                    "Tap ☰ for IPTV channels, ▶ to play, or share a video via Share → BimmerDesk"
+                    "Выберите канал IPTV или отправьте видео через «Поделиться»",
+                    "Select an IPTV channel or share a video link"
                 )
                 else -> S.t(
                     ctx,
-                    "Меню ⚙ → IPTV / Видео или «Поделиться → BimmerDesk» на телефоне",
-                    "Menu ⚙ → IPTV / Video or Share → BimmerDesk on your phone"
+                    "Выберите канал IPTV или отправьте ссылку со смартфона",
+                    "Select an IPTV channel or share a link from your phone"
                 )
             }
             val boxW = min(area.width() * 0.84f, 680f)
@@ -1463,7 +1463,7 @@ class DashRenderer(private val ctx: Context) {
             // Пик наддува аккуратным полупрозрачным текстом в правом верхнем углу плитки
             val hasBoostPeak = (sensorType == SensorType.BOOST && ObdManager.peakBoost > 0.08)
             val peakStr = if (hasBoostPeak) {
-                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%+.2f", ObdManager.peakBoost)}"
+                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%.2f", ObdManager.peakBoost.coerceAtLeast(0.0))}"
             } else ""
             val peakReserve = if (hasBoostPeak) {
                 unitPaint.textSize = lSize * 0.78f
@@ -2037,7 +2037,7 @@ class DashRenderer(private val ctx: Context) {
                 SensorType.FUEL_TRIP, SensorType.FUEL_AVG ->
                     Pair(String.format(Locale.US, "%.1f", v), S.unitL100(ctx))
                 SensorType.BOOST ->
-                    Pair(String.format(Locale.US, "%+.2f", v), "bar")
+                    Pair(String.format(Locale.US, "%.2f", v.coerceAtLeast(0.0)), "bar")
                 SensorType.LOAD, SensorType.THROTTLE, SensorType.TORQUE_PCT,
                 SensorType.PEDAL, SensorType.ABS_LOAD ->
                     Pair("${v.roundToInt()}", "%")

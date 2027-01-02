@@ -303,11 +303,6 @@ object DynoRenderer {
                 card.bottom - pad * 0.75f,
                 regPaint
             )
-            if (isPhone) {
-                regPaint.textAlign = Paint.Align.RIGHT
-                regPaint.color = 0xFF5D708A.toInt()
-                canvas.drawText(S.t(ctx, "Тап: 0.0G • Долгий: сброс", "Tap: 0.0G • Hold: reset"), card.right - pad, card.bottom - pad * 0.75f, regPaint)
-            }
         }
     }
 
@@ -411,7 +406,7 @@ object DynoRenderer {
         medPaint.textAlign = Paint.Align.LEFT
         medPaint.textSize = txtSize
         medPaint.color = CYAN
-        val boostStr = String.format(Locale.US, "%s %.2f bar", S.t(ctx, "НАДДУВ", "BOOST"), snap.boostBar)
+        val boostStr = String.format(Locale.US, "%s %.2f bar", S.t(ctx, "НАДДУВ", "BOOST"), snap.boostBar.coerceAtLeast(0.0))
         canvas.drawText(boostStr, card.left + pad, card.top + pad + txtSize * 0.7f, medPaint)
 
         val gearLabel = if (gearNum > 0) "M$gearNum" else "D/N"
