@@ -94,3 +94,26 @@ cd C:\BimmerDesk
 
 ### [ ] Приоритет 4 — Полировка дашборда ожидания «без OBD»
 - Проверить визуально на реальном ГУ BMW и смартфоне новый экран ожидания (часы, день недели, дата, погода) во всех темах (`TRICOLOR`, `STRICT_BW`, `AMBER`, `SPORT_BLUE`) и в Coolwalk split/compact.
+
+---
+
+## 6. Ветка `experimental` (экспериментальный функционал)
+Разработка ведётся строго в отдельной ветке **`experimental`** (не мержится в `dev` / `main` без явной команды).
+
+- **Режимы экрана (`DashMode`):** `TELEMETRY`, `LOUNGE`, `SPORT_DRAG`, `DYNO`, `VIDEO` (объединённый «Видео / ТВ»: IPTV + YouTube + локальные; переключение с `VIDEO` на другой режим останавливает воспроизведение; быстрый цикл кнопкой `ic_aa_mode` слева от `⚙`).
+- **Шаблоны дизайна (`DashStyle`, независимые от темы):** `STANDARD`, `MINIMAL`, `CONTRAST`.
+- **Android Auto (`ClockCarAppService.kt`):** `NavigationTemplate` с **двумя панелями** — верхняя `ActionStrip` (контекст + смена режима + `⚙`) и боковая `MapActionStrip` (управление треками `[⏮] [▶/⏸] [⏭]` всегда при включённом плеере / играющей музыке, а в `VIDEO` + кнопка менеджера каналов).
+- **Композитор Android Auto (`GlSurfaceCompositor.kt`):** EGL14 / OpenGL ES 2.0 `HandlerThread`, смешивающий OES-текстуру `ExoPlayer` и Canvas-оверлей (мини-HUD внизу по центру **без часов** + Smart-TV OSD-баннер с номером канала, `★`, `След:` и бейджем качества YouTube) без конфликта продюсеров; поддержка **Fit / Fill (Crop)** (только явный тумблер в настройках, без случайного долгого тапа).
+- **Видео и IPTV (`VideoEngine.kt`, `YouTubeChunkedDataSource.kt`, `IptvRepository.kt`, `IptvPlaylistManagerDialog.kt`, `IptvPickerDialog.kt`, `YouTubeResolver.kt`, `ShareReceiverActivity.kt`):**
+  - Media3 ExoPlayer 1.4.1 (`hls`, `rtsp`, `datasource`) с `YouTubeChunkedDataSource` (2 МБ byte-range чанки для `googlevideo.com/videoplayback` против `HTTP 403` на длинных роликах), выбором качества YouTube (`Авто / 360p / 480p / 720p / 1080p` с сохранением позиции), `MergingMediaSource` и очередью fallback.
+  - Менеджер плейлистов M3U (`IptvPlaylistManagerDialog.kt`: активный, обновить, переименовать, удалить, добавить), тег `playlistName`, избранное `★` и история последних 10 каналов; в AA — `IptvManagerScreen`, `IptvPlaylistsScreen`, `IptvChannelListScreen` (6 строк + пагинация `◀/▶`), `YouTubeQualityScreen`.
+  - Извлечение ссылок YouTube через InnerTube (`ANDROID_VR 1.62.27` → `IOS 20.10.4` HLS → `ANDROID 20.10.38`, без `thirdParty`, сбор кандидатов с 2 рабочих клиентов), «Поделиться» (`ACTION_SEND`, `text/plain`), локальные видео из `Movies/BimmerDesk`.
+- **G-Метр / Дино (`GForceManager.kt`, `DynoRenderer.kt`):**
+  - Экран `DYNO` (анти-H.264 `#050608`): живой **G-Force радар (G-Ball)** с акселерометра (без разрешений, авто-стоп при простое, калибровка нуля тапом, симуляция в демо-режиме), 18-точечным шлейфом и пиками по 4 осям.
+  - **BMW M Sport Displays (Л.С. / Нм)** по OBD-II (`MAF` / `Boost+RPM+Load`), 20-сегментные полосы с пик-метками и живой график-спарклайн наддува/мощности.
+- **Спорт / Драг и диагностика (`SportDragRenderer.kt`, `DragRaceManager.kt`, `VoiceAlertManager.kt`, `ObdManager.kt`):**
+  - Экран `SPORT_DRAG` (анти-H.264 `#050608`): 24-сегментный M Shift-Light bar (с настраиваемым порогом `4600..7400 RPM`), расчёт передачи **ZF 8HP50** (`RPM / SPEED`), Warm-up Guard (`ПРОГРЕВ` / `READY`), Dragy-таймер `0–100` / `100–200` с линейной интерполяцией, рекордами и демо-симуляцией заезда.
+  - Голосовые TTS-алерты с cooldown (прогрев, перегрев масла/ОЖ/АКПП, передув, финиш драг-заезда).
+  - 6 новых OBD-II датчиков: `STFT` (`0106`), `LTFT` (`0107`), `ABS_LOAD` (`0143`), `PEDAL` (`0149`), `EGT` (`0178`), расчётный `GEAR`.
+  - Сканер и сброс ошибок ЭБУ (**OBD-II Mode 03 / 07 / 04**) в `MainActivity.kt` с диалогом подтверждения.
+

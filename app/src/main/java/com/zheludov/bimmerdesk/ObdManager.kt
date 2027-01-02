@@ -39,6 +39,8 @@ object ObdManager {
     private val OBD_PID_TO_SENSOR = mapOf(
         0x04 to SensorType.LOAD.id,
         0x05 to SensorType.COOLANT.id,
+        0x06 to SensorType.STFT.id,
+        0x07 to SensorType.LTFT.id,
         0x0B to SensorType.BOOST.id,
         0x0C to SensorType.RPM.id,
         0x0D to SensorType.SPEED.id,
@@ -52,10 +54,13 @@ object ObdManager {
         0x34 to SensorType.AFR.id,
         0x3C to SensorType.CATALYST.id,
         0x42 to SensorType.VOLTAGE.id,
+        0x43 to SensorType.ABS_LOAD.id,
         0x44 to SensorType.AFR.id,
         0x46 to SensorType.AMBIENT.id,
+        0x49 to SensorType.PEDAL.id,
         0x5C to SensorType.OIL.id,
-        0x62 to SensorType.TORQUE_PCT.id
+        0x62 to SensorType.TORQUE_PCT.id,
+        0x78 to SensorType.EGT.id
     )
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -259,7 +264,40 @@ object ObdManager {
                     }
                 }
 
-                val boost = 0.65 + sin(t) * 0.72
+                val demoLaunch = DragRaceManager.isDemoLaunchActive()
+                val speedKmh: Double
+                val rpmVal: Double
+                val boost: Double
+                val gearVal: Double
+                if (demoLaunch) {
+                    val dt = ((SystemClock.elapsedRealtime() - DragRaceManager.demoLaunchStartMs) / 1000.0)
+                    when {
+                        dt < 0.0 -> {
+                            speedKmh = if (DragRaceManager.state == DragRaceManager.DragState.ARMED_100_200) 88.0 else 0.0
+                            rpmVal = if (DragRaceManager.state == DragRaceManager.DragState.ARMED_100_200) 3200.0 else 2200.0
+                            boost = 0.25
+                        }
+                        DragRaceManager.state == DragRaceManager.DragState.ARMED_100_200 ||
+                            DragRaceManager.state == DragRaceManager.DragState.RUNNING_100_200 -> {
+                            speedKmh = (88.0 + dt * 11.4).coerceAtMost(212.0)
+                            rpmVal = 4200.0 + ((speedKmh - 88.0) % 42.0) * 60.0
+                            boost = 1.48
+                        }
+                        else -> {
+                            speedKmh = (dt * 21.8).coerceAtMost(112.0)
+                            rpmVal = 3400.0 + ((speedKmh) % 36.0) * 85.0
+                            boost = 1.42
+                        }
+                    }
+                    gearVal = estimateZf8HpGear(rpmVal, speedKmh).toDouble()
+                    DragRaceManager.onSpeedSample(appCtx, speedKmh, SystemClock.elapsedRealtime())
+                } else {
+                    speedKmh = 86.0 + sin(t * 0.4) * 18.0
+                    rpmVal = 2600.0 + sin(t * 0.9) * 1200.0
+                    boost = (0.65 + sin(t) * 0.72).coerceAtLeast(0.0)
+                    gearVal = estimateZf8HpGear(rpmVal, speedKmh).toDouble()
+                }
+
                 if (!filterActive || supported.contains(SensorType.BOOST.id)) {
                     updatePeakBoost(boost)
                 }
@@ -281,14 +319,20 @@ object ObdManager {
                 setDemo(SensorType.LOAD.id, 44.0 + sin(t * 0.8) * 26.0)
                 setDemo(SensorType.TORQUE_PCT.id, 48.0 + sin(t * 0.8) * 28.0)
                 setDemo(SensorType.VOLTAGE.id, 14.3)
-                setDemo(SensorType.RPM.id, 2600.0 + sin(t * 0.9) * 1200.0)
-                setDemo(SensorType.SPEED.id, 86.0 + sin(t * 0.4) * 18.0)
+                setDemo(SensorType.RPM.id, rpmVal)
+                setDemo(SensorType.SPEED.id, speedKmh)
                 setDemo(SensorType.THROTTLE.id, 35.0 + sin(t * 0.7) * 18.0)
                 setDemo(SensorType.TIMING.id, 14.5 + sin(t * 0.6) * 6.0)
                 setDemo(SensorType.FUEL_RAIL.id, 175.0 + sin(t * 0.8) * 75.0)
                 setDemo(SensorType.AFR.id, 13.6 - sin(t * 0.8) * 1.1)
                 setDemo(SensorType.MAF.id, 52.0 + sin(t * 0.9) * 28.0)
                 setDemo(SensorType.BARO.id, 101.0)
+                setDemo(SensorType.STFT.id, sin(t * 0.7) * 3.2)
+                setDemo(SensorType.LTFT.id, -1.6 + sin(t * 0.15) * 0.8)
+                setDemo(SensorType.PEDAL.id, if (demoLaunch) 100.0 else (28.0 + sin(t * 0.65) * 22.0))
+                setDemo(SensorType.ABS_LOAD.id, if (demoLaunch) 138.0 else (58.0 + sin(t * 0.8) * 24.0))
+                setDemo(SensorType.EGT.id, 620.0 + sin(t * 0.35) * 65.0)
+                setDemo(SensorType.GEAR.id, gearVal)
 
                 Prefs.getCustomSensors(appCtx).forEach { cs ->
                     val mid = (cs.minVal + cs.maxVal) / 2.0
@@ -297,7 +341,9 @@ object ObdManager {
                 }
 
                 notifyData()
-                try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+                val curMode = Prefs.getDashMode(appCtx)
+                val sleepMs = if (demoLaunch || curMode == DashMode.SPORT_DRAG || curMode == DashMode.DYNO) 80L else 500L
+                try { Thread.sleep(sleepMs) } catch (_: InterruptedException) { break }
             }
         }.apply { isDaemon = true; start() }
     }
@@ -424,6 +470,9 @@ object ObdManager {
             found.add(SensorType.FUEL_INST.id)
             found.add(SensorType.FUEL_TRIP.id)
             found.add(SensorType.FUEL_AVG.id)
+        }
+        if (found.contains(SensorType.RPM.id) && found.contains(SensorType.SPEED.id)) {
+            found.add(SensorType.GEAR.id)
         }
     }
 
@@ -650,10 +699,22 @@ object ObdManager {
                             task.onDone(result)
                         }
 
-                        val activeIds = if (compactScreenActive) {
-                            Prefs.getCoolwalkSlotIds(appCtx)
-                        } else {
-                            Prefs.getActiveFullscreenSlotIds(appCtx)
+                        val curMode = Prefs.getDashMode(appCtx)
+                        val isSportDrag = curMode == DashMode.SPORT_DRAG || curMode == DashMode.DYNO
+                        val activeIds = when {
+                            isSportDrag -> listOf(
+                                SensorType.SPEED.id,
+                                SensorType.RPM.id,
+                                SensorType.BOOST.id,
+                                SensorType.TIMING.id,
+                                SensorType.OIL.id,
+                                SensorType.COOLANT.id,
+                                SensorType.ATF.id,
+                                SensorType.INTAKE.id,
+                                SensorType.AFR.id
+                            )
+                            compactScreenActive -> Prefs.getCoolwalkSlotIds(appCtx)
+                            else -> Prefs.getActiveFullscreenSlotIds(appCtx)
                         }
 
                         if (activeIds.isEmpty()) {
@@ -664,6 +725,7 @@ object ObdManager {
                         val needFuel = activeIds.any {
                             it == SensorType.FUEL_INST.id || it == SensorType.FUEL_TRIP.id || it == SensorType.FUEL_AVG.id
                         }
+                        val needGear = isSportDrag || activeIds.contains(SensorType.GEAR.id)
 
                         val now = System.currentTimeMillis()
                         val doSlow = (now - lastSlowPoll) >= 4000L
@@ -689,8 +751,12 @@ object ObdManager {
                             pollBuiltins.add(SensorType.SPEED)
                             pollBuiltins.add(SensorType.AFR)
                         }
+                        if (needGear) {
+                            pollBuiltins.add(SensorType.RPM)
+                            pollBuiltins.add(SensorType.SPEED)
+                        }
 
-                        val hasFast = pollBuiltins.any { it.isFast } || needFuel
+                        val hasFast = isSportDrag || pollBuiltins.any { it.isFast } || needFuel
                         if (pollBuiltins.isEmpty() && pollCustoms.isEmpty()) {
                             Thread.sleep(400)
                             continue
@@ -741,7 +807,7 @@ object ObdManager {
                                     sendCmd(out, inp, "010B", 900)?.let { r ->
                                         parseHex(r, "41", "0B")?.let { h ->
                                             val mapKpa = h.substring(0, 2).toInt(16).toDouble()
-                                            val bar = (mapKpa - baroKpa) / 100.0
+                                            val bar = ((mapKpa - baroKpa) / 100.0).coerceAtLeast(0.0)
                                             values[s.id] = bar
                                             updatePeakBoost(bar)
                                         }
@@ -773,7 +839,9 @@ object ObdManager {
                                 SensorType.SPEED -> {
                                     sendCmd(out, inp, "010D", 900)?.let { r ->
                                         parseHex(r, "41", "0D")?.let { h ->
-                                            values[s.id] = h.substring(0, 2).toInt(16).toDouble()
+                                            val spd = h.substring(0, 2).toInt(16).toDouble()
+                                            values[s.id] = spd
+                                            DragRaceManager.onSpeedSample(appCtx, spd, SystemClock.elapsedRealtime())
                                         }
                                     }
                                 }
@@ -830,6 +898,46 @@ object ObdManager {
                                         }
                                     }
                                 }
+                                SensorType.STFT -> {
+                                    sendCmd(out, inp, "0106", 900)?.let { r ->
+                                        parseHex(r, "41", "06")?.let { h ->
+                                            values[s.id] = (h.substring(0, 2).toInt(16) - 128) * 100.0 / 128.0
+                                        }
+                                    }
+                                }
+                                SensorType.LTFT -> {
+                                    sendCmd(out, inp, "0107", 900)?.let { r ->
+                                        parseHex(r, "41", "07")?.let { h ->
+                                            values[s.id] = (h.substring(0, 2).toInt(16) - 128) * 100.0 / 128.0
+                                        }
+                                    }
+                                }
+                                SensorType.PEDAL -> {
+                                    sendCmd(out, inp, "0149", 900)?.let { r ->
+                                        parseHex(r, "41", "49")?.let { h ->
+                                            values[s.id] = h.substring(0, 2).toInt(16) * 100.0 / 255.0
+                                        }
+                                    }
+                                }
+                                SensorType.ABS_LOAD -> {
+                                    sendCmd(out, inp, "0143", 900)?.let { r ->
+                                        parseHex(r, "41", "43")?.takeIf { it.length >= 4 }?.let { h ->
+                                            val a = h.substring(0, 2).toInt(16)
+                                            val b = h.substring(2, 4).toInt(16)
+                                            values[s.id] = (a * 256 + b) * 100.0 / 255.0
+                                        }
+                                    }
+                                }
+                                SensorType.EGT -> {
+                                    sendCmd(out, inp, "0178", 900)?.let { r ->
+                                        parseHex(r, "41", "78")?.takeIf { it.length >= 6 }?.let { h ->
+                                            val a = h.substring(2, 4).toInt(16)
+                                            val b = h.substring(4, 6).toInt(16)
+                                            values[s.id] = (a * 256 + b) / 10.0 - 40.0
+                                        }
+                                    }
+                                }
+                                SensorType.GEAR -> {}
                                 SensorType.ATF -> if (profile.supportsBmwUds) pollBmwAtf(appCtx, out, inp)
                                 SensorType.CABIN -> if (profile.supportsBmwUds) pollBmwCabin(appCtx, out, inp)
                                 SensorType.FUEL_INST, SensorType.FUEL_TRIP, SensorType.FUEL_AVG -> {}
@@ -839,6 +947,14 @@ object ObdManager {
                         for (cs in pollCustoms) {
                             if (!running) break
                             pollCustomSensor(cs, out, inp)
+                        }
+
+                        if (needGear) {
+                            val rVal = values[SensorType.RPM.id]
+                            val sVal = values[SensorType.SPEED.id]
+                            if (rVal != null && sVal != null) {
+                                values[SensorType.GEAR.id] = estimateZf8HpGear(rVal, sVal).toDouble()
+                            }
                         }
 
                         if (needFuel) {
@@ -857,8 +973,14 @@ object ObdManager {
                             Prefs.mergeSupportedSensors(appCtx, newDiscovered)
                         }
 
+                        VoiceAlertManager.checkTelemetry(appCtx)
                         notifyData()
-                        Thread.sleep(if (hasFast) 200 else 600)
+                        val sleepMs = when {
+                            isSportDrag -> 70L
+                            hasFast -> 200L
+                            else -> 600L
+                        }
+                        Thread.sleep(sleepMs)
                     }
                 } catch (_: Exception) {
                     closeSocket()
@@ -1152,5 +1274,127 @@ object ObdManager {
         val idx = clean.indexOf(marker)
         if (idx < 0 || idx + marker.length + 2 > clean.length) return null
         return clean.substring(idx + marker.length)
+    }
+
+    // === Расчёт передачи BMW ZF 8HP50 по отношению RPM / SPEED ===
+    private val zf8HpRatios = doubleArrayOf(4.714, 3.143, 2.106, 1.667, 1.285, 1.000, 0.839, 0.667)
+    private val f30FinalDrives = doubleArrayOf(2.813, 3.150)
+
+    private fun estimateZf8HpGear(rpm: Double, speedKmh: Double): Int {
+        if (speedKmh < 4.0 || rpm < 600.0) return 0
+        // Средняя длина окружности колеса F30 (225/45 R18 / 225/50 R17) ~ 2.01 м
+        val wheelRpm = (speedKmh * 1000.0 / 60.0) / 2.01
+        if (wheelRpm <= 1.0) return 0
+        val overall = rpm / wheelRpm
+
+        var bestGear = 0
+        var bestErr = Double.MAX_VALUE
+        for (fd in f30FinalDrives) {
+            zf8HpRatios.forEachIndexed { idx, ratio ->
+                val expected = ratio * fd
+                val err = kotlin.math.abs(overall - expected) / expected
+                if (err < bestErr) {
+                    bestErr = err
+                    bestGear = idx + 1
+                }
+            }
+        }
+        return if (bestErr < 0.16) bestGear else 0
+    }
+
+    // === Сканер и сброс ошибок ЭБУ (OBD-II Mode 03 / 07 / 04) ===
+    private val commonDtcDesc = mapOf(
+        "P0171" to "Бедная смесь (Bank 1)",
+        "P0172" to "Богатая смесь (Bank 1)",
+        "P0299" to "Недодув турбины (Underboost)",
+        "P0234" to "Передув турбины (Overboost)",
+        "P0300" to "Множественные пропуски зажигания",
+        "P0301" to "Пропуск зажигания — цилиндр 1",
+        "P0302" to "Пропуск зажигания — цилиндр 2",
+        "P0303" to "Пропуск зажигания — цилиндр 3",
+        "P0304" to "Пропуск зажигания — цилиндр 4",
+        "P0420" to "Низкая эффективность катализатора",
+        "P0128" to "Термостат / низкая темп. ОЖ",
+        "P0087" to "Низкое давление в топливной рампе (ТНВД)",
+        "P0088" to "Высокое давление в топливной рампе (ТНВД)",
+        "P0101" to "Сигнал датчика расхода воздуха (MAF)",
+        "P0113" to "Датчик температуры впуска (IAT)"
+    )
+
+    fun readDtcCodes(ctx: Context, onDone: (List<String>, String?) -> Unit) {
+        val appCtx = ctx.applicationContext
+        if (Prefs.isDemoMode(appCtx) && state != State.CONNECTED) {
+            onDone(
+                listOf("P0299 — Недодув турбины (Демо)", "P0420 — Эффективность катализатора (Демо)"),
+                null
+            )
+            return
+        }
+        runUdsBatchProbe(appCtx, listOf("7DF" to "0300", "7DF" to "0700"), forceLive = true) { rawLog ->
+            if (rawLog.startsWith("Error:") || rawLog.startsWith("Ошибка:")) {
+                onDone(emptyList(), rawLog)
+                return@runUdsBatchProbe
+            }
+            val codes = linkedSetOf<String>()
+            rawLog.lines().forEach { line ->
+                val ans = line.substringAfter("->", "")
+                if (ans.isBlank() || ans.contains("NO DATA", true) || ans.contains("ERROR", true)) return@forEach
+                val modePrefix = if (line.contains("/0700")) "47" else "43"
+                parseDtcResponse(ans, modePrefix).forEach { code ->
+                    val desc = commonDtcDesc[code]
+                    codes.add(if (desc != null) "$code — $desc" else code)
+                }
+            }
+            onDone(codes.toList(), null)
+        }
+    }
+
+    fun clearDtcCodes(ctx: Context, onDone: (Boolean, String) -> Unit) {
+        val appCtx = ctx.applicationContext
+        if (Prefs.isDemoMode(appCtx) && state != State.CONNECTED) {
+            onDone(true, S.t(appCtx, "Демо: ошибки очищены", "Demo: DTC codes cleared"))
+            return
+        }
+        runUdsBatchProbe(appCtx, listOf("7DF" to "0400"), forceLive = true) { rawLog ->
+            if (rawLog.startsWith("Error:") || rawLog.startsWith("Ошибка:")) {
+                onDone(false, rawLog)
+            } else {
+                val ok = rawLog.contains("44", ignoreCase = true) || !rawLog.contains("ERROR", ignoreCase = true)
+                onDone(
+                    ok,
+                    if (ok) S.t(appCtx, "Команда сброса ошибок выполнена (Mode 04)", "DTC clear command sent (Mode 04)")
+                    else S.t(appCtx, "Не удалось сбросить ошибки: $rawLog", "Failed to clear DTCs: $rawLog")
+                )
+            }
+        }
+    }
+
+    private fun parseDtcResponse(raw: String, modePrefix: String): List<String> {
+        val clean = extractCleanHexPayload(raw)
+        val out = mutableListOf<String>()
+        var searchFrom = 0
+        val typeChars = charArrayOf('P', 'C', 'B', 'U')
+        while (searchFrom < clean.length) {
+            val idx = clean.indexOf(modePrefix, searchFrom)
+            if (idx < 0) break
+            var pos = idx + modePrefix.length
+            // Skip optional count byte on CAN responses (43 XX AAAA BBBB)
+            val rem = clean.length - pos
+            if (rem >= 6 && (rem % 4 == 2)) {
+                pos += 2
+            }
+            while (pos + 4 <= clean.length) {
+                val b1 = clean.substring(pos, pos + 2).toIntOrNull(16) ?: break
+                val b2 = clean.substring(pos + 2, pos + 4).toIntOrNull(16) ?: break
+                pos += 4
+                if (b1 == 0 && b2 == 0) continue
+                val prefix = typeChars[(b1 shr 6) and 0x03]
+                val d1 = (b1 shr 4) and 0x03
+                val d2 = b1 and 0x0F
+                out.add(String.format(Locale.US, "%c%d%X%02X", prefix, d1, d2, b2))
+            }
+            searchFrom = pos.coerceAtLeast(idx + 2)
+        }
+        return out
     }
 }

@@ -89,11 +89,14 @@ class DashStyleRenderer(
         showPlayer: Boolean,
         isPhone: Boolean
     ) {
-        if (style == DashStyle.CONTRAST) {
-            drawContrastFullscreen(canvas, area, fullH, theme, showPlayer, isPhone)
-            return
+        when (style) {
+            DashStyle.CONTRAST -> {
+                drawContrastFullscreen(canvas, area, fullH, theme, showPlayer, isPhone)
+                return
+            }
+            DashStyle.MINIMAL -> {}
+            else -> return
         }
-        if (style != DashStyle.MINIMAL) return
 
         val pad = min(area.width(), fullH) * 0.026f
         val bodyTop: Float
@@ -273,11 +276,14 @@ class DashStyleRenderer(
         style: DashStyle,
         isPhone: Boolean
     ) {
-        if (style == DashStyle.CONTRAST) {
-            drawContrastCompact(canvas, area, theme, isPhone)
-            return
+        when (style) {
+            DashStyle.CONTRAST -> {
+                drawContrastCompact(canvas, area, theme, isPhone)
+                return
+            }
+            DashStyle.MINIMAL -> {}
+            else -> return
         }
-        if (style != DashStyle.MINIMAL) return
 
         val pad = min(area.width(), area.height()) * 0.036f
         val fontScale = if (isPhone) Prefs.getPhoneFontScale(ctx) else 1f
@@ -363,7 +369,7 @@ class DashStyleRenderer(
             }
 
             val peakStr = if (hasBoostPeak) {
-                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%+.2f", ObdManager.peakBoost)}"
+                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%.2f", ObdManager.peakBoost.coerceAtLeast(0.0))}"
             } else ""
             val rightReserve = if (hasBoostPeak) {
                 unitPaint.textSize = lSize * 0.78f
@@ -950,7 +956,7 @@ class DashStyleRenderer(
             }
 
             val peakStr = if (hasBoostPeak) {
-                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%+.2f", ObdManager.peakBoost)}"
+                "${S.t(ctx, "Пик", "Peak")} ${String.format(Locale.US, "%.2f", ObdManager.peakBoost.coerceAtLeast(0.0))}"
             } else ""
             val rightReserve = if (hasBoostPeak) {
                 unitPaint.textSize = lSize * 0.78f
