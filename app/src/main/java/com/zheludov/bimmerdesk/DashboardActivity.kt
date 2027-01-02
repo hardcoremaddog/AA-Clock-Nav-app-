@@ -35,6 +35,7 @@ class DashboardActivity : Activity() {
     private lateinit var prevBtn: ImageButton
     private lateinit var playPauseBtn: ImageButton
     private lateinit var nextBtn: ImageButton
+    private lateinit var channelsBtn: ImageButton
     private lateinit var controlsBar: LinearLayout
 
     private var phoneVideoSurface: Surface? = null
@@ -142,6 +143,14 @@ class DashboardActivity : Activity() {
                     return@setOnClickListener
                 }
                 if (mode == DashMode.IPTV || mode == DashMode.VIDEO) {
+                    if (mode == DashMode.IPTV && (!VideoEngine.hasActiveVideo() || VideoEngine.errorText.isNotBlank())) {
+                        if (IptvRepository.getChannels(this@DashboardActivity).isNotEmpty()) {
+                            openIptvPicker()
+                        } else {
+                            openSettings()
+                        }
+                        return@setOnClickListener
+                    }
                     VideoEngine.showBanner(4000L)
                     invalidate()
                     return@setOnClickListener
@@ -184,7 +193,7 @@ class DashboardActivity : Activity() {
         }
         playPauseBtn = circleActionBtn(R.drawable.ic_aa_play) {
             when (Prefs.getDashMode(this)) {
-                DashMode.IPTV, DashMode.VIDEO -> VideoEngine.playPause()
+                DashMode.IPTV, DashMode.VIDEO -> VideoEngine.playPause(this)
                 else -> MediaManager.playPause()
             }
         }
@@ -195,9 +204,13 @@ class DashboardActivity : Activity() {
                 else -> MediaManager.next()
             }
         }
+        channelsBtn = circleActionBtn(android.R.drawable.ic_menu_sort_by_size) {
+            openIptvPicker()
+        }
         controlsBar.addView(prevBtn)
         controlsBar.addView(playPauseBtn)
         controlsBar.addView(nextBtn)
+        controlsBar.addView(channelsBtn)
         controlsBar.addView(circleActionBtn(R.drawable.ic_aa_settings, last = true) { openSettings() })
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
@@ -244,12 +257,22 @@ class DashboardActivity : Activity() {
         Prefs.addListener(onRedraw)
 
         syncVideoSurfaceAndVisibility()
+        val resumeMode = Prefs.getDashMode(this)
+        if (resumeMode == DashMode.IPTV || resumeMode == DashMode.VIDEO) {
+            VideoEngine.ensureModeReady(this, resumeMode)
+        }
         updatePlayIcon()
         val dm = resources.displayMetrics
         updateControlsForOrientation(dm.heightPixels > dm.widthPixels)
         mainHandler.removeCallbacks(ticker)
         mainHandler.post(ticker)
         dashView.invalidate()
+    }
+
+    private fun openIptvPicker() {
+        IptvPickerDialog.show(this) { ch, idx ->
+            VideoEngine.playIptvChannel(this, ch, idx)
+        }
     }
 
     private fun syncVideoSurfaceAndVisibility() {
@@ -346,6 +369,8 @@ class DashboardActivity : Activity() {
         if (prevBtn.visibility != vis) prevBtn.visibility = vis
         if (playPauseBtn.visibility != vis) playPauseBtn.visibility = vis
         if (nextBtn.visibility != vis) nextBtn.visibility = vis
+        val chVis = if (mode == DashMode.IPTV) View.VISIBLE else View.GONE
+        if (channelsBtn.visibility != chVis) channelsBtn.visibility = chVis
     }
 
     private fun updatePlayIcon() {

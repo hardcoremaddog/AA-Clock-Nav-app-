@@ -16,7 +16,8 @@ data class ResolvedVideo(
     val streamUrl: String,
     val originalUrl: String,
     val isYouTube: Boolean,
-    val userAgent: String? = null
+    val userAgent: String? = null,
+    val audioUrl: String? = null
 )
 
 object YouTubeResolver {
@@ -48,21 +49,26 @@ object YouTubeResolver {
         return null
     }
 
-    fun resolve(rawInput: String, fallbackTitle: String? = null): ResolvedVideo? {
+    fun resolve(rawInput: String, fallbackTitle: String? = null): ResolvedVideo? =
+        resolveAll(rawInput, fallbackTitle).firstOrNull()
+
+    fun resolveAll(rawInput: String, fallbackTitle: String? = null): List<ResolvedVideo> {
         lastError = ""
         val url = extractUrl(rawInput)
         if (url == null) {
             lastError = "ссылка не найдена"
-            return null
+            return emptyList()
         }
         val videoId = extractYouTubeVideoId(url)
-            ?: return ResolvedVideo(
-                title = fallbackTitle?.takeIf { it.isNotBlank() }
-                    ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Stream" },
-                author = url.substringAfter("://").substringBefore('/'),
-                streamUrl = url,
-                originalUrl = url,
-                isYouTube = false
+            ?: return listOf(
+                ResolvedVideo(
+                    title = fallbackTitle?.takeIf { it.isNotBlank() }
+                        ?: url.substringAfterLast('/').substringBefore('?').ifBlank { "Stream" },
+                    author = url.substringAfter("://").substringBefore('/'),
+                    streamUrl = url,
+                    originalUrl = url,
+                    isYouTube = false
+                )
             )
 
         val clients = listOf(
@@ -91,9 +97,9 @@ object YouTubeResolver {
             },
             YtClient(
                 name = "ANDROID",
-                version = "19.44.38",
+                version = "20.10.38",
                 idNum = "3",
-                ua = "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip"
+                ua = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
             ) { c ->
                 c.put("androidSdkVersion", 34)
                 c.put("osName", "Android")
@@ -101,23 +107,27 @@ object YouTubeResolver {
             }
         )
 
+        val errors = mutableListOf<String>()
         for (client in clients) {
             try {
-                val res = queryInnerTube(videoId, client, url)
-                if (res != null) return res
+                val (res, err) = queryInnerTube(videoId, client, url)
+                if (res.isNotEmpty()) return res
+                if (err != null) errors.add(err)
             } catch (e: Exception) {
-                lastError = "${client.name}: ${e.javaClass.simpleName} ${e.message}"
-                Log.w(TAG, "InnerTube ${client.name} failed for $videoId: $lastError", e)
+                val err = "${client.name}: ${e.javaClass.simpleName} ${e.message}"
+                errors.add(err)
+                Log.w(TAG, "InnerTube ${client.name} failed for $videoId: $err", e)
             }
         }
-        return null
+        lastError = errors.joinToString(" | ").ifBlank { "не удалось извлечь поток" }
+        return emptyList()
     }
 
     private fun queryInnerTube(
         videoId: String,
         client: YtClient,
         originalUrl: String
-    ): ResolvedVideo? {
+    ): Pair<List<ResolvedVideo>, String?> {
         val endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
         val clientObj = JSONObject()
             .put("clientName", client.name)
@@ -126,19 +136,12 @@ object YouTubeResolver {
             .put("gl", "RU")
         client.extra(clientObj)
 
+        // Do NOT include thirdParty.embedUrl — ANDROID client rejects it with HTTP 400.
         val payload = JSONObject()
             .put("videoId", videoId)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .put(
-                "context",
-                JSONObject()
-                    .put("client", clientObj)
-                    .put(
-                        "thirdParty",
-                        JSONObject().put("embedUrl", "https://www.youtube.com/")
-                    )
-            )
+            .put("context", JSONObject().put("client", clientObj))
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -155,9 +158,9 @@ object YouTubeResolver {
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
-                lastError = "${client.name} HTTP $code"
+                val err = "${client.name} HTTP $code"
                 Log.w(TAG, "InnerTube ${client.name} HTTP $code for $videoId")
-                return null
+                return emptyList<ResolvedVideo>() to err
             }
             conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
@@ -169,31 +172,28 @@ object YouTubeResolver {
         val status = playability?.optString("status", "").orEmpty()
         if (status != "OK") {
             val reason = playability?.optString("reason", "").orEmpty()
-            lastError = "${client.name}: ${reason.ifBlank { status.ifBlank { "unplayable" } }}"
-            Log.w(TAG, "InnerTube ${client.name} playability for $videoId: $lastError")
-            return null
+            val err = "${client.name}: ${reason.ifBlank { status.ifBlank { "unplayable" } }}"
+            Log.w(TAG, "InnerTube ${client.name} playability for $videoId: $err")
+            return emptyList<ResolvedVideo>() to err
         }
 
         val streaming = root.optJSONObject("streamingData")
         if (streaming == null) {
-            lastError = "${client.name}: нет потоков"
+            val err = "${client.name}: нет потоков"
             Log.w(TAG, "InnerTube ${client.name} missing streamingData for $videoId")
-            return null
+            return emptyList<ResolvedVideo>() to err
         }
         val details = root.optJSONObject("videoDetails")
         val title = details?.optString("title").orEmpty().ifBlank { "YouTube $videoId" }
         val author = details?.optString("author").orEmpty().ifBlank { "YouTube" }
+        val isLive = details?.optBoolean("isLive", false) == true
 
-        // 1. Prefer HLS manifest (great for ExoPlayer adaptive streaming & live streams)
         val hlsUrl = streaming.optString("hlsManifestUrl", "")
-        if (hlsUrl.isNotBlank()) {
-            return ResolvedVideo(title, author, hlsUrl, originalUrl, isYouTube = true, userAgent = client.ua)
-        }
 
-        // 2. Fallback to best muxed MP4 format with direct URL (audio + video in one stream)
+        // Best muxed MP4 format (video+audio in one URL, e.g., itag 18)
+        var muxedUrl: String? = null
         val formats: JSONArray? = streaming.optJSONArray("formats")
         if (formats != null) {
-            var bestUrl: String? = null
             var bestHeight = -1
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
@@ -204,16 +204,99 @@ object YouTubeResolver {
                 val h = f.optInt("height", 0)
                 if (h >= bestHeight) {
                     bestHeight = h
-                    bestUrl = url
+                    muxedUrl = url
                 }
             }
-            if (bestUrl != null) {
-                return ResolvedVideo(title, author, bestUrl, originalUrl, isYouTube = true, userAgent = client.ua)
+        }
+
+        // Best adaptive MP4 (avc1 preferred, <=1080p) + best MP4 audio pair
+        var bestAvc1080Url: String? = null
+        var bestAvc1080H = -1
+        var bestAvcAnyUrl: String? = null
+        var bestAvcAnyH = Int.MAX_VALUE
+        var bestMp41080Url: String? = null
+        var bestMp41080H = -1
+
+        var bestAudioMp4Url: String? = null
+        var bestAudioMp4Br = -1
+        var bestAudioAnyUrl: String? = null
+        var bestAudioAnyBr = -1
+
+        val adaptive: JSONArray? = streaming.optJSONArray("adaptiveFormats")
+        if (adaptive != null) {
+            for (i in 0 until adaptive.length()) {
+                val f = adaptive.optJSONObject(i) ?: continue
+                val url = f.optString("url", "")
+                if (url.isBlank()) continue
+                val mime = f.optString("mimeType", "")
+                if (mime.startsWith("video/mp4")) {
+                    val h = f.optInt("height", 0)
+                    val isAvc = mime.contains("avc1", ignoreCase = true)
+                    if (isAvc && h in 1..1080 && h >= bestAvc1080H) {
+                        bestAvc1080H = h
+                        bestAvc1080Url = url
+                    }
+                    if (isAvc && h > 0 && h < bestAvcAnyH) {
+                        bestAvcAnyH = h
+                        bestAvcAnyUrl = url
+                    }
+                    if (h in 1..1080 && h >= bestMp41080H) {
+                        bestMp41080H = h
+                        bestMp41080Url = url
+                    }
+                } else if (mime.startsWith("audio/mp4")) {
+                    val br = f.optInt("bitrate", 0)
+                    if (br >= bestAudioMp4Br) {
+                        bestAudioMp4Br = br
+                        bestAudioMp4Url = url
+                    }
+                } else if (mime.startsWith("audio/")) {
+                    val br = f.optInt("bitrate", 0)
+                    if (br >= bestAudioAnyBr) {
+                        bestAudioAnyBr = br
+                        bestAudioAnyUrl = url
+                    }
+                }
             }
         }
-        lastError = "${client.name}: нет потоков"
-        Log.w(TAG, "InnerTube ${client.name} had no HLS or muxed MP4 for $videoId")
-        return null
+
+        val adapVideoUrl = bestAvc1080Url ?: bestAvcAnyUrl ?: bestMp41080Url
+        val adapAudioUrl = bestAudioMp4Url ?: bestAudioAnyUrl
+
+        val adaptiveCandidate = if (adapVideoUrl != null && adapAudioUrl != null) {
+            ResolvedVideo(
+                title = title,
+                author = author,
+                streamUrl = adapVideoUrl,
+                originalUrl = originalUrl,
+                isYouTube = true,
+                userAgent = client.ua,
+                audioUrl = adapAudioUrl
+            )
+        } else null
+
+        val muxedCandidate = muxedUrl?.let {
+            ResolvedVideo(title, author, it, originalUrl, isYouTube = true, userAgent = client.ua)
+        }
+
+        val hlsCandidate = hlsUrl.takeIf { it.isNotBlank() }?.let {
+            ResolvedVideo(title, author, it, originalUrl, isYouTube = true, userAgent = client.ua)
+        }
+
+        val candidates = if (isLive && hlsCandidate != null) {
+            listOfNotNull(hlsCandidate, muxedCandidate, adaptiveCandidate)
+        } else {
+            // VOD: prefer adaptive HD MP4+M4A, then muxed MP4, then HLS manifest
+            listOfNotNull(adaptiveCandidate, muxedCandidate, hlsCandidate)
+        }
+
+        if (candidates.isEmpty()) {
+            val err = "${client.name}: нет потоков"
+            Log.w(TAG, "InnerTube ${client.name} had no playable streams for $videoId")
+            return emptyList<ResolvedVideo>() to err
+        }
+        Log.i(TAG, "InnerTube ${client.name} resolved ${candidates.size} candidate(s) for $videoId")
+        return candidates to null
     }
 
     fun listLocalVideos(ctx: Context): List<Pair<String, String>> {

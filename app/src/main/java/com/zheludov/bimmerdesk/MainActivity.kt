@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var modeBtns: Map<DashMode, Button>
     private lateinit var videoUrlEt: EditText
     private lateinit var iptvStatusTv: TextView
+    private lateinit var pickIptvBtn: Button
     private lateinit var videoHudSwitch: Switch
     private lateinit var voiceAlertsSwitch: Switch
     private lateinit var shiftLightValTv: TextView
@@ -428,6 +429,7 @@ class MainActivity : Activity() {
                 }
                 setOnClickListener {
                     Prefs.setDashMode(this@MainActivity, mode)
+                    VideoEngine.clearStaleError(mode)
                     refreshAllUi()
                 }
             }
@@ -447,6 +449,23 @@ class MainActivity : Activity() {
                 Toast.makeText(this, S.t(this, "Вставьте ссылку на видео или поток", "Enter a video or stream URL"), Toast.LENGTH_SHORT).show()
                 return@primaryBtn
             }
+            if (url.substringBefore('?').endsWith(".m3u", ignoreCase = true)) {
+                IptvRepository.addPlaylistUrl(this, "IPTV", url)
+                Toast.makeText(this, S.t(this, "Загрузка плейлиста M3U...", "Loading M3U playlist..."), Toast.LENGTH_SHORT).show()
+                IptvRepository.refreshPlaylists(this) { count, err ->
+                    runOnUiThread {
+                        if (err != null) {
+                            Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(this, S.t(this, "Загружено каналов: $count", "Channels loaded: $count"), Toast.LENGTH_SHORT).show()
+                            VideoEngine.playLastOrFirstIptvChannel(this)
+                            startActivity(Intent(this, DashboardActivity::class.java))
+                        }
+                        refreshAllUi()
+                    }
+                }
+                return@primaryBtn
+            }
             VideoEngine.playSharedOrDirectUrl(this, url)
             Toast.makeText(this, S.t(this, "Загрузка потока...", "Loading stream..."), Toast.LENGTH_SHORT).show()
             startActivity(Intent(this, DashboardActivity::class.java))
@@ -459,6 +478,13 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(4))
         }
         expCard.addView(iptvStatusTv)
+        pickIptvBtn = primaryBtn(S.t(this, "📺   Выбрать канал IPTV", "📺   Pick IPTV Channel")) {
+            IptvPickerDialog.show(this) { ch, idx ->
+                VideoEngine.playIptvChannel(this, ch, idx)
+                startActivity(Intent(this, DashboardActivity::class.java))
+            }
+        }
+        expCard.addView(pickIptvBtn)
         expCard.addView(secondaryBtn(S.t(this, "+ Добавить IPTV плейлист (M3U URL)", "+ Add IPTV Playlist (M3U URL)")) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1138,6 +1164,11 @@ class MainActivity : Activity() {
             this,
             "Плейлистов: $plCount • Каналов в кэше: $chCount",
             "Playlists: $plCount • Cached channels: $chCount"
+        )
+        pickIptvBtn.text = S.t(
+            this,
+            "📺   Выбрать канал IPTV ($chCount)",
+            "📺   Pick IPTV Channel ($chCount)"
         )
 
         val hudOn = Prefs.isVideoHudEnabled(this)

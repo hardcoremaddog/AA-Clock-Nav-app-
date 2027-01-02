@@ -13,7 +13,9 @@ data class IptvChannel(
     val name: String,
     val group: String,
     val url: String,
-    val logo: String = ""
+    val logo: String = "",
+    val userAgent: String = "",
+    val referer: String = ""
 )
 
 object IptvRepository {
@@ -41,7 +43,9 @@ object IptvRepository {
                             name = o.optString("name", "Channel ${i + 1}"),
                             group = o.optString("group", S.t(ctx, "Общие", "General")),
                             url = url,
-                            logo = o.optString("logo", "")
+                            logo = o.optString("logo", ""),
+                            userAgent = o.optString("ua", ""),
+                            referer = o.optString("ref", "")
                         )
                     )
                 }
@@ -64,6 +68,8 @@ object IptvRepository {
                         .put("group", ch.group)
                         .put("url", ch.url)
                         .put("logo", ch.logo)
+                        .put("ua", ch.userAgent)
+                        .put("ref", ch.referer)
                 )
             }
             File(ctx.filesDir, CACHE_FILE).writeText(arr.toString())
@@ -161,6 +167,8 @@ object IptvRepository {
         var pendingName = ""
         var pendingGroup = fallbackGroup
         var pendingLogo = ""
+        var pendingUa = ""
+        var pendingRef = ""
 
         for (line in lines) {
             when {
@@ -176,18 +184,68 @@ object IptvRepository {
                         tvgNameRegex.find(line)?.groupValues?.getOrNull(1)?.trim().orEmpty()
                     }
                 }
+                line.startsWith("#EXTGRP:", ignoreCase = true) -> {
+                    val g = line.substringAfter(':').trim()
+                    if (g.isNotBlank()) pendingGroup = g
+                }
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                    val opt = line.substringAfter(':').trim()
+                    when {
+                        opt.startsWith("http-user-agent=", ignoreCase = true) ->
+                            pendingUa = opt.substringAfter('=').trim()
+                        opt.startsWith("http-referrer=", ignoreCase = true) ->
+                            pendingRef = opt.substringAfter('=').trim()
+                    }
+                }
                 line.startsWith("#") -> continue
                 line.startsWith("http://", ignoreCase = true) ||
                     line.startsWith("https://", ignoreCase = true) ||
                     line.startsWith("rtsp://", ignoreCase = true) ||
                     line.startsWith("rtmp://", ignoreCase = true) -> {
-                    val name = pendingName.ifBlank {
-                        line.substringAfterLast('/').substringBefore('?').ifBlank { "Channel ${out.size + 1}" }
+                    var streamUrl = line
+                    var chUa = pendingUa
+                    var chRef = pendingRef
+                    val pipeIdx = line.indexOf('|')
+                    if (pipeIdx > 0) {
+                        streamUrl = line.substring(0, pipeIdx).trim()
+                        val paramsStr = line.substring(pipeIdx + 1)
+                        paramsStr.split('&').forEach { kv ->
+                            val eq = kv.indexOf('=')
+                            if (eq > 0) {
+                                val k = kv.substring(0, eq).trim().lowercase()
+                                val rawVal = kv.substring(eq + 1).trim()
+                                val decoded = try {
+                                    java.net.URLDecoder.decode(rawVal, "UTF-8")
+                                } catch (_: Exception) {
+                                    rawVal
+                                }
+                                when (k) {
+                                    "user-agent" -> if (decoded.isNotBlank()) chUa = decoded
+                                    "referer", "referrer" -> if (decoded.isNotBlank()) chRef = decoded
+                                }
+                            }
+                        }
                     }
-                    out.add(IptvChannel(name = name, group = pendingGroup, url = line, logo = pendingLogo))
+                    if (streamUrl.isNotBlank()) {
+                        val name = pendingName.ifBlank {
+                            streamUrl.substringAfterLast('/').substringBefore('?').ifBlank { "Channel ${out.size + 1}" }
+                        }
+                        out.add(
+                            IptvChannel(
+                                name = name,
+                                group = pendingGroup,
+                                url = streamUrl,
+                                logo = pendingLogo,
+                                userAgent = chUa,
+                                referer = chRef
+                            )
+                        )
+                    }
                     pendingName = ""
                     pendingGroup = fallbackGroup
                     pendingLogo = ""
+                    pendingUa = ""
+                    pendingRef = ""
                 }
             }
         }

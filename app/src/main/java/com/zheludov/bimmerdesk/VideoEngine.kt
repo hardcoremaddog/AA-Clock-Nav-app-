@@ -21,12 +21,17 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
 
 /**
- * Unified Media3 ExoPlayer engine supporting IPTV HLS (.m3u8), YouTube streams,
- * RTSP cameras, direct MP4/TS streams, and local offline videos.
+ * Unified Media3 ExoPlayer engine supporting IPTV HLS (.m3u8), YouTube streams
+ * (adaptive MP4+M4A via MergingMediaSource, muxed MP4, HLS), RTSP cameras,
+ * direct MP4/TS streams, and local offline videos.
  */
 @OptIn(UnstableApi::class)
 object VideoEngine {
@@ -34,15 +39,31 @@ object VideoEngine {
     private const val BROWSER_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
+    private data class StreamCandidate(
+        val uriStr: String,
+        val title: String,
+        val subtitle: String,
+        val userAgent: String? = null,
+        val referer: String = "",
+        val audioUrl: String? = null,
+        val forceProgressive: Boolean = false
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val listeners = mutableSetOf<() -> Unit>()
 
     @Volatile private var player: ExoPlayer? = null
-    private var httpFactory: DefaultHttpDataSource.Factory? = null
     @Volatile private var phoneSurface: Surface? = null
     @Volatile private var carSurface: Surface? = null
+    private var attachedSurface: Surface? = null
 
+    @Volatile private var lastAppCtx: Context? = null
+    @Volatile private var lastRawVideoInput: String = ""
+    @Volatile private var lastRawVideoTitle: String? = null
+    private val pendingCandidates = ArrayDeque<StreamCandidate>()
+
+    @Volatile var activeMode: DashMode? = null
     @Volatile var isPlaying: Boolean = false
     @Volatile var isBuffering: Boolean = false
     @Volatile var currentTitle: String = ""
@@ -71,10 +92,13 @@ object VideoEngine {
     private fun applySurfaceNow(p: ExoPlayer) {
         try {
             val target = pickTargetSurface()
+            if (target === attachedSurface) return
             if (target != null) {
                 p.setVideoSurface(target)
+                attachedSurface = target
             } else {
                 p.clearVideoSurface()
+                attachedSurface = null
             }
         } catch (_: Exception) {}
     }
@@ -89,20 +113,13 @@ object VideoEngine {
     private fun ensurePlayer(ctx: Context): ExoPlayer {
         player?.let { return it }
         val appCtx = ctx.applicationContext
-        val hf = DefaultHttpDataSource.Factory()
-            .setUserAgent(BROWSER_UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
-        httpFactory = hf
-        val dsf = DefaultDataSource.Factory(appCtx, hf)
+        lastAppCtx = appCtx
 
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
         val p = ExoPlayer.Builder(appCtx)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dsf))
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -126,6 +143,19 @@ object VideoEngine {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val next = pendingCandidates.pollFirst()
+                val ctxCopy = lastAppCtx
+                val pCopy = player
+                if (next != null && ctxCopy != null && pCopy != null) {
+                    Log.w(TAG, "Stream error ${error.errorCodeName}, trying fallback: ${next.uriStr}")
+                    currentUrl = next.uriStr
+                    isBuffering = true
+                    errorText = ""
+                    playCandidateOnMain(ctxCopy, pCopy, next)
+                    notifyAllListeners()
+                    return
+                }
+
                 isBuffering = false
                 var detail: String? = null
                 var cur: Throwable? = error.cause
@@ -145,9 +175,93 @@ object VideoEngine {
             }
         })
 
+        attachedSurface = null
         applySurfaceNow(p)
         player = p
         return p
+    }
+
+    private fun playCandidateOnMain(appCtx: Context, p: ExoPlayer, cand: StreamCandidate) {
+        try {
+            val hf = DefaultHttpDataSource.Factory()
+                .setUserAgent(cand.userAgent?.takeIf { it.isNotBlank() } ?: BROWSER_UA)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(15000)
+            if (cand.referer.isNotBlank()) {
+                hf.setDefaultRequestProperties(mapOf("Referer" to cand.referer))
+            }
+            val dsf = DefaultDataSource.Factory(appCtx, hf)
+
+            val source: MediaSource = when {
+                !cand.audioUrl.isNullOrBlank() -> {
+                    val vSrc = ProgressiveMediaSource.Factory(dsf)
+                        .createMediaSource(MediaItem.fromUri(Uri.parse(cand.uriStr)))
+                    val aSrc = ProgressiveMediaSource.Factory(dsf)
+                        .createMediaSource(MediaItem.fromUri(Uri.parse(cand.audioUrl)))
+                    Log.i(TAG, "play adaptive video=${cand.uriStr} audio=${cand.audioUrl}")
+                    MergingMediaSource(true, vSrc, aSrc)
+                }
+                cand.forceProgressive -> {
+                    Log.i(TAG, "play progressive ${cand.uriStr}")
+                    ProgressiveMediaSource.Factory(dsf)
+                        .createMediaSource(MediaItem.fromUri(Uri.parse(cand.uriStr)))
+                }
+                else -> {
+                    val lower = cand.uriStr.lowercase()
+                    val mime = when {
+                        lower.startsWith("rtsp://") -> MimeTypes.APPLICATION_RTSP
+                        lower.contains(".m3u8") || lower.contains("/manifest/hls") || lower.contains("format=m3u8") ->
+                            MimeTypes.APPLICATION_M3U8
+                        else -> null
+                    }
+                    val builder = MediaItem.Builder().setUri(Uri.parse(cand.uriStr))
+                    if (mime != null) builder.setMimeType(mime)
+                    Log.i(TAG, "play default mime=${mime ?: "auto"} ${cand.uriStr}")
+                    DefaultMediaSourceFactory(dsf).createMediaSource(builder.build())
+                }
+            }
+
+            applySurfaceNow(p)
+            p.setMediaSource(source)
+            p.prepare()
+            p.playWhenReady = true
+        } catch (e: Exception) {
+            isBuffering = false
+            errorText = e.message ?: "Playback error"
+            Log.e(TAG, errorText, e)
+            notifyAllListeners()
+        }
+    }
+
+    private fun startCandidates(appCtx: Context, mode: DashMode, candidates: List<StreamCandidate>) {
+        if (candidates.isEmpty()) return
+        val first = candidates.first()
+        lastAppCtx = appCtx.applicationContext
+        activeMode = mode
+        currentUrl = first.uriStr
+        currentTitle = first.title
+        currentSubtitle = first.subtitle
+        errorText = ""
+        isBuffering = true
+        videoWidth = 0
+        videoHeight = 0
+        showBanner()
+        notifyAllListeners()
+
+        mainHandler.post {
+            pendingCandidates.clear()
+            for (i in 1 until candidates.size) {
+                pendingCandidates.addLast(candidates[i])
+            }
+            val p = ensurePlayer(appCtx)
+            playCandidateOnMain(appCtx, p, first)
+        }
+    }
+
+    private fun looksLikeHls(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains(".m3u8") || lower.contains("/manifest/hls") || lower.contains("format=m3u8")
     }
 
     fun attachPhoneSurface(surface: Surface?) {
@@ -168,13 +282,52 @@ object VideoEngine {
         bannerUntilMs = System.currentTimeMillis() + durationMs
     }
 
+    fun clearStaleError(mode: DashMode) {
+        if (activeMode != mode && errorText.isNotBlank()) {
+            errorText = ""
+            notifyAllListeners()
+        }
+    }
+
     fun playIptvChannel(ctx: Context, channel: IptvChannel, index: Int = -1) {
         val appCtx = ctx.applicationContext
         val all = IptvRepository.getChannels(appCtx)
         activeChannelIndex = if (index >= 0) index else all.indexOfFirst { it.url == channel.url }
         Prefs.setLastIptvUrl(appCtx, channel.url)
         Prefs.setDashMode(appCtx, DashMode.IPTV)
-        startStream(appCtx, channel.url, channel.name, channel.group)
+
+        val base = StreamCandidate(
+            uriStr = channel.url,
+            title = channel.name,
+            subtitle = channel.group,
+            userAgent = channel.userAgent.takeIf { it.isNotBlank() },
+            referer = channel.referer
+        )
+        val list = if (looksLikeHls(channel.url)) {
+            listOf(base, base.copy(forceProgressive = true))
+        } else {
+            listOf(base)
+        }
+        startCandidates(appCtx, DashMode.IPTV, list)
+    }
+
+    fun playLastOrFirstIptvChannel(ctx: Context): Boolean {
+        val appCtx = ctx.applicationContext
+        val all = IptvRepository.getChannels(appCtx)
+        if (all.isEmpty()) return false
+        val lastUrl = Prefs.getLastIptvUrl(appCtx)
+        val idx = all.indexOfFirst { it.url == lastUrl }.let { if (it >= 0) it else 0 }
+        playIptvChannel(appCtx, all[idx], idx)
+        return true
+    }
+
+    fun ensureModeReady(ctx: Context, mode: DashMode) {
+        clearStaleError(mode)
+        if (mode == DashMode.IPTV) {
+            if (activeMode != DashMode.IPTV || (!isPlaying && !isBuffering && currentUrl.isBlank() && errorText.isBlank())) {
+                playLastOrFirstIptvChannel(ctx)
+            }
+        }
     }
 
     fun nextIptvChannel(ctx: Context) {
@@ -198,17 +351,24 @@ object VideoEngine {
         switchToVideoMode: Boolean = true
     ) {
         val appCtx = ctx.applicationContext
+        lastAppCtx = appCtx
+        lastRawVideoInput = rawInput
+        lastRawVideoTitle = customTitle
+        activeMode = DashMode.VIDEO
         if (switchToVideoMode) Prefs.setDashMode(appCtx, DashMode.VIDEO)
         isBuffering = true
         errorText = ""
+        currentUrl = ""
+        videoWidth = 0
+        videoHeight = 0
         currentTitle = customTitle?.takeIf { it.isNotBlank() } ?: S.t(appCtx, "Загрузка видео...", "Resolving video...")
         currentSubtitle = rawInput.take(64)
         showBanner()
         notifyAllListeners()
 
         bgExecutor.execute {
-            val resolved = YouTubeResolver.resolve(rawInput, customTitle)
-            if (resolved == null) {
+            val resolvedList = YouTubeResolver.resolveAll(rawInput, customTitle)
+            if (resolvedList.isEmpty()) {
                 isBuffering = false
                 val err = YouTubeResolver.lastError
                 errorText = S.t(
@@ -220,8 +380,24 @@ object VideoEngine {
                 notifyAllListeners()
                 return@execute
             }
-            Prefs.addVideoHistory(appCtx, resolved.title, resolved.originalUrl)
-            startStream(appCtx, resolved.streamUrl, resolved.title, resolved.author, resolved.userAgent)
+            val first = resolvedList.first()
+            Prefs.addVideoHistory(appCtx, first.title, first.originalUrl)
+            val cands = buildList {
+                resolvedList.forEach { r ->
+                    val base = StreamCandidate(
+                        uriStr = r.streamUrl,
+                        title = r.title,
+                        subtitle = r.author,
+                        userAgent = r.userAgent,
+                        audioUrl = r.audioUrl
+                    )
+                    add(base)
+                    if (!r.isYouTube && looksLikeHls(r.streamUrl)) {
+                        add(base.copy(forceProgressive = true))
+                    }
+                }
+            }
+            startCandidates(appCtx, DashMode.VIDEO, cands)
         }
     }
 
@@ -229,64 +405,30 @@ object VideoEngine {
         val appCtx = ctx.applicationContext
         Prefs.setDashMode(appCtx, DashMode.VIDEO)
         val uri = Uri.fromFile(File(filePath)).toString()
-        startStream(appCtx, uri, name, S.t(appCtx, "Локальный файл", "Local file"))
+        startCandidates(
+            appCtx,
+            DashMode.VIDEO,
+            listOf(StreamCandidate(uri, name, S.t(appCtx, "Локальный файл", "Local file")))
+        )
     }
 
-    private fun startStream(
-        appCtx: Context,
-        uriStr: String,
-        title: String,
-        subtitle: String,
-        userAgent: String? = null
-    ) {
-        currentUrl = uriStr
-        currentTitle = title
-        currentSubtitle = subtitle
-        errorText = ""
-        isBuffering = true
-        videoWidth = 0
-        videoHeight = 0
-        showBanner()
-        notifyAllListeners()
-
+    fun playPause(ctx: Context? = null) {
         mainHandler.post {
-            try {
-                Log.i(TAG, "play $uriStr")
-                val p = ensurePlayer(appCtx)
-                httpFactory?.setUserAgent(userAgent ?: BROWSER_UA)
-
-                val lower = uriStr.lowercase()
-                val mime = when {
-                    lower.startsWith("rtsp://") -> MimeTypes.APPLICATION_RTSP
-                    lower.contains(".m3u8") || lower.contains("/manifest/hls") || lower.contains("format=m3u8") ->
-                        MimeTypes.APPLICATION_M3U8
-                    else -> null
+            val p = player
+            if (p != null && p.mediaItemCount > 0 && errorText.isBlank()) {
+                if (p.isPlaying) {
+                    p.pause()
+                } else {
+                    p.play()
                 }
-                val builder = MediaItem.Builder().setUri(Uri.parse(uriStr))
-                if (mime != null) builder.setMimeType(mime)
-
-                applySurfaceNow(p)
-                p.setMediaItem(builder.build())
-                p.prepare()
-                p.playWhenReady = true
-            } catch (e: Exception) {
-                isBuffering = false
-                errorText = e.message ?: "Playback error"
-                Log.e(TAG, errorText, e)
-                notifyAllListeners()
+                showBanner(2500L)
+            } else if (ctx != null) {
+                if (Prefs.getDashMode(ctx) == DashMode.IPTV) {
+                    playLastOrFirstIptvChannel(ctx)
+                } else if (lastRawVideoInput.isNotBlank()) {
+                    playSharedOrDirectUrl(ctx, lastRawVideoInput, lastRawVideoTitle)
+                }
             }
-        }
-    }
-
-    fun playPause() {
-        mainHandler.post {
-            val p = player ?: return@post
-            if (p.isPlaying) {
-                p.pause()
-            } else {
-                p.play()
-            }
-            showBanner(2500L)
         }
     }
 
@@ -301,8 +443,10 @@ object VideoEngine {
 
     fun stop() {
         mainHandler.post {
+            pendingCandidates.clear()
             player?.stop()
             player?.clearMediaItems()
+            activeMode = null
             isPlaying = false
             isBuffering = false
             currentUrl = ""

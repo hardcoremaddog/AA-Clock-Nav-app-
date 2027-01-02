@@ -168,6 +168,19 @@ class DashRenderer(private val ctx: Context) {
             val hint = when {
                 VideoEngine.errorText.isNotBlank() -> VideoEngine.errorText
                 VideoEngine.isBuffering -> S.t(ctx, "Буферизация потока...", "Buffering stream...")
+                mode == DashMode.IPTV && isPhone -> if (IptvRepository.getChannels(ctx).isNotEmpty()) {
+                    S.t(
+                        ctx,
+                        "Нажмите ☰ или ▶ сверху, чтобы выбрать и запустить канал",
+                        "Tap ☰ or ▶ above to pick and play a channel"
+                    )
+                } else {
+                    S.t(
+                        ctx,
+                        "Нажмите ⚙ и добавьте M3U-плейлист или тестовые каналы",
+                        "Tap ⚙ to add an M3U playlist or demo channels"
+                    )
+                }
                 mode == DashMode.IPTV -> S.t(
                     ctx,
                     "Откройте меню ⚙ → IPTV / Видео и выберите канал или добавьте M3U-плейлист на телефоне",

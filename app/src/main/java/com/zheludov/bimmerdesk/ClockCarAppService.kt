@@ -207,7 +207,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                     .addAction(
                         Action.Builder()
                             .setIcon(icon(if (videoPlaying) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                            .setOnClickListener { VideoEngine.playPause() }
+                            .setOnClickListener { VideoEngine.playPause(carContext) }
                             .build()
                     )
                     .addAction(
@@ -228,7 +228,7 @@ class DashScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
                     .addAction(
                         Action.Builder()
                             .setIcon(icon(if (videoPlaying) R.drawable.ic_aa_pause else R.drawable.ic_aa_play))
-                            .setOnClickListener { VideoEngine.playPause() }
+                            .setOnClickListener { VideoEngine.playPause(carContext) }
                             .build()
                     )
                     .addAction(
@@ -486,6 +486,7 @@ class ModePickerScreen(carContext: CarContext) : Screen(carContext) {
                     .setTitle(if (mode == cur) "✓ $label" else label)
                     .setOnClickListener {
                         Prefs.setDashMode(carContext, mode)
+                        VideoEngine.ensureModeReady(carContext, mode)
                         CarToast.makeText(carContext, label, CarToast.LENGTH_SHORT).show()
                         screenManager.popToRoot()
                     }
@@ -541,7 +542,7 @@ class VideoHubScreen(carContext: CarContext) : Screen(carContext) {
             .addItem(
                 Row.Builder()
                     .setTitle(S.t(carContext, "Загрузить тестовые HLS-потоки", "Load Demo HLS Streams"))
-                    .addText(S.t(carContext, "3 открытых HD-потока для проверки", "3 public HD test streams"))
+                    .addText(S.t(carContext, "4 открытых HD-потока для проверки", "4 public HD test streams"))
                     .setOnClickListener {
                         val total = IptvRepository.addDemoChannels(carContext)
                         CarToast.makeText(
